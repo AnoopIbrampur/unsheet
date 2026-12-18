@@ -52,3 +52,7 @@ The machine-readable OpenAPI description is available at `GET /openapi.json`.
 Omit `expected_id` to run without a reference file. `tolerance` is an absolute numeric tolerance. Omit `keys` to compare rows in order or by multiset. Key comparison aligns named columns and requires unique, non-null keys on both sides.
 
 `completed` indicates execution succeeded. `warnings` indicates execution succeeded with warnings. `verified` indicates the result matched the supplied reference. `review` indicates a comparison mismatch or an invalid comparison configuration. `failed` indicates the workflow did not produce output.
+
+## Column mappings
+
+An input may contain `"column_mapping": {"transaction_id": "Transaction ID"}`. Keys are required workflow columns and values are actual source headers. Sources must be distinct. A file containing both the original and replacement header requires review. Execution applies the mapping before the first step for each input. The original sheet stays intact and the standalone script carries the same mapping.

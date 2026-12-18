@@ -730,7 +730,16 @@ def validate_workflow(definition: Any) -> Workflow:
         if id_ in ids or not _strings(columns):
             raise WorkflowError(f"Input {id_!r} must have a unique identifier and distinct required columns.")
         ids.add(id_)
-        normalized_inputs.append({"id": id_, "required_columns": columns.copy()})
+        normalized = {"id": id_, "required_columns": columns.copy()}
+        mapping = item.get("column_mapping", {})
+        if not isinstance(mapping, dict) or not set(mapping).issubset(columns):
+            raise WorkflowError(f"Input {id_!r} can only map declared required columns.")
+        resolved = [mapping.get(name, name) for name in columns]
+        if not _strings(resolved) or any(source in columns and source != name for name, source in mapping.items()):
+            raise WorkflowError(f"Input {id_!r} needs a distinct source for each required column.")
+        if mapping:
+            normalized["column_mapping"] = mapping.copy()
+        normalized_inputs.append(normalized)
 
     normalized_steps = []
     for position, original in enumerate(steps, start=1):
@@ -819,6 +828,14 @@ def execute(definition: Any, inputs: dict[str, Table]) -> dict[str, Any]:
         if id_ not in inputs:
             raise WorkflowError(f"Upload the required input {id_!r}.")
         table = _checked_table(inputs[id_])
+        mapping = entry.get("column_mapping", {})
+        if mapping:
+            rename = {source: name for name, source in mapping.items()}
+            _indices(table, list(rename))
+            names = [rename.get(name, name) for name in table["columns"]]
+            if len(set(names)) != len(names):
+                raise WorkflowError(f"Input {id_!r} has conflicting mapped columns. Review the source names.")
+            table = _table(names, table["rows"])
         try:
             _indices(table, entry["required_columns"])
         except WorkflowError as exc:

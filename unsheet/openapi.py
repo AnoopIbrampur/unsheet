@@ -55,7 +55,7 @@ def _schemas():
     bindings = {"type": "object", "additionalProperties": identity, "minProperties": 1, "maxProperties": 12}
     workflow = _object({
         "name": text, "summary": text, "steps": {"type": "array", "items": {"type": "object"}},
-        "inputs": {"type": "array", "items": _object({"id": text, "required_columns": _string_array()}, ["id"])},
+        "inputs": {"type": "array", "items": _object({"id": text, "required_columns": _string_array(), "column_mapping": {"type": "object", "additionalProperties": text}}, ["id"])},
         "assumptions": _string_array(), "warnings": _string_array(),
         "expected_output_schema": _string_array(), "validation_recommendations": _string_array(),
     }, ["name", "inputs", "steps"])
