@@ -13,11 +13,14 @@ import socket
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import demos, engine, intake, local_vision
+from .execution import evaluate, preview
+from .bundle import bundle, report
 from .inference import infer_workflow
 from .openapi import describe
 from .providers import configured_provider
 from .recordings import analyze_recording, inspect_recording
 from .store import Store, encode
+from .schedules import Scheduler
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 MAX_JSON = 256 * 1024
@@ -76,10 +79,6 @@ def _demo(store, demo_id):
     return example | {"inputs": dict(zip(tables, descriptors)), "expected": expected_file}
 
 
-def _preview(table):
-    return {"columns": table["columns"], "rows": table["rows"][:100]}
-
-
 def _run(store, request):
     workflow = engine.validate_workflow(request.get("workflow"))
     bindings = _bindings(request.get("inputs"))
@@ -95,46 +94,15 @@ def _run(store, request):
             raise RequestError("Choose an existing saved workflow.")
         store.workflow(workflow_id)
 
-    all_bindings = bindings | ({"#expected": expected_id} if expected_id else {})
-    tables = store.tables(all_bindings)
-    expected = tables.pop("#expected", None)
-    first_role = workflow["steps"][0].get("input", workflow["inputs"][0]["id"])
-    first = tables[first_role]
-    input_count = sum(len(table["rows"]) for table in tables.values())
-    if input_count > 250_000 or sum(len(t["rows"]) * len(t["columns"]) for t in tables.values()) > 2_000_000:
-        raise RequestError("A run can process up to 250,000 input rows and 2 million input cells.")
-    try:
-        execution = engine.execute(workflow, tables)
-    except engine.WorkflowError as exc:
-        store.add_run(workflow, workflow_id, "failed", 0, {
-            "workflow": workflow, "input_preview": _preview(first), "output": None, "steps": [],
-            "warnings": [], "validation": None, "error": str(exc),
-        })
-        raise
-    validation = None
-    warnings = execution["warnings"]
-    status = "warnings" if warnings else "completed"
-    if expected is not None:
-        try:
-            validation = engine.compare(
-                execution["output"], expected, request.get("tolerance", 1e-8),
-                request.get("ordered", True), request.get("keys"),
-            )
-            status = "verified" if validation["matched"] else "review"
-        except engine.WorkflowError as exc:
-            warnings.append(f"Expected output comparison requires review: {exc}")
-            validation = {"matched": False, "error": str(exc)}
-            status = "review"
-    details = execution | {
-        "workflow": workflow, "input_preview": _preview(first), "validation": validation,
-        "input_rows": len(first["rows"]), "output_rows": len(execution["output"]["rows"]),
-    }
-    details.pop("status")
-    return _run_view(store.add_run(workflow, workflow_id, status, input_count, details))
+    status, count, details = evaluate(store, workflow, request)
+    run = store.add_run(workflow, workflow_id, status, count, details)
+    if status == "failed":
+        raise engine.WorkflowError(details["error"])
+    return _run_view(run)
 
 
 def _run_view(result):
-    return result | {"output": _preview(result["output"]) if result["output"] is not None else None}
+    return result | {"output": preview(result["output"]) if result["output"] is not None else None}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -250,6 +218,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({name: {"description": entry.description, "fields": {
                 key: {"label": field.label, "required": field.required} for key, field in entry.fields.items()
             }} for name, entry in engine.REGISTRY.items()})
+        elif path == "/api/schedules" or path.startswith("/api/schedules/"):
+            self._schedules(path)
         elif path == "/api/files" or path.startswith("/api/files/"):
             self._files(path, query)
         elif path == "/api/workflows" or path.startswith("/api/workflows/"):
@@ -350,6 +320,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(_run(self.store, body), 201)
         raise RequestError("Workflow action not found.", 404)
 
+    def _schedules(self, path):
+        scheduler = self.server.scheduler
+        if path == "/api/schedules":
+            if self.command == "GET":
+                return self._json(scheduler.list())
+            if self.command == "POST":
+                body = self._body()
+                _bindings(body.get("inputs"))
+                return self._json(scheduler.create(body), 201)
+        match = re.fullmatch(r"/api/schedules/([a-f0-9]{32})(/run)?", path)
+        if match:
+            key, run = match.groups()
+            if self.command == "POST" and run:
+                return self._json(scheduler.run(key))
+            if self.command == "PATCH" and not run:
+                return self._json(scheduler.enable(key, self._body().get("enabled")))
+            if self.command == "DELETE" and not run:
+                scheduler.delete(key)
+                return self._send(b"", "application/json", 204)
+        raise RequestError("Schedule action not found.", 404)
+
     def _runs(self, path):
         if path == "/api/runs":
             if self.command == "POST":
@@ -357,22 +348,28 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET":
                 return self._json(self.store.runs())
         if self.command == "GET" and (match := re.fullmatch(
-                r"/api/runs/([a-f0-9]{32})(?:/(download|python|json|validation|results))?", path)):
+                r"/api/runs/([a-f0-9]{32})(?:/(download|python|sql|json|validation|results|bundle))?", path)):
             run_id, action = match.groups()
             result = self.store.run(run_id)
             if action == "download":
                 if result["output"] is None:
                     raise RequestError("This run has no output to download.", 409)
                 return self._send(intake.csv_bytes(result["output"]), "text/csv; charset=utf-8", filename="unsheet-results.csv")
+            if action == "sql":
+                from .sql import export_sql
+                sql = export_sql(result["workflow"], input_columns=result.get("input_columns"))
+                return self._send(sql.encode(), "text/plain; charset=utf-8", filename="unsheet-workflow.sql")
             if action == "python":
                 return self._python(result["workflow"])
             if action == "json":
                 return self._definition(result["workflow"])
+            if action == "bundle":
+                if result["output"] is None:
+                    raise RequestError("Run the workflow successfully before exporting a bundle.", 409)
+                return self._send(bundle(result), "application/zip", filename="unsheet-automation.zip")
             if action == "validation":
-                report = {key: result.get(key) for key in (
-                    "id", "status", "steps", "warnings", "validation", "profile_before", "profile_after", "error"
-                )}
-                return self._send(encode(report).encode(), "application/json; charset=utf-8", filename="unsheet-validation.json")
+                return self._send(encode(report(result)).encode(), "application/json; charset=utf-8",
+                                  filename="unsheet-validation.json")
             if action == "results":
                 return self._json(_run_view(result)["output"])
             return self._json(_run_view(result))
@@ -444,9 +441,22 @@ class Handler(BaseHTTPRequestHandler):
         raise RequestError("Recording action not found.", 404)
 
 
+class WorkspaceServer(ThreadingHTTPServer):
+    def __init__(self, port, store, provider):
+        handler = partial(Handler, store=store, provider=provider)
+        super().__init__(("127.0.0.1", port), handler)
+        self.scheduler = Scheduler(store)
+        self.scheduler.worker.start()
+
+    def server_close(self):
+        if hasattr(self, "scheduler"):
+            self.scheduler.stop.set()
+            self.scheduler.worker.join()
+        super().server_close()
+
+
 def make_server(port=8765, directory=".unsheet", provider=None):
-    handler = partial(Handler, store=Store(directory), provider=provider or configured_provider())
-    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+    return WorkspaceServer(port, Store(directory), provider or configured_provider())
 
 
 def main():

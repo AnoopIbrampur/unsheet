@@ -47,6 +47,15 @@ class Store:
                     name TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
                     rows_processed INTEGER NOT NULL, details TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS schedules (
+                    id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, version INTEGER NOT NULL,
+                    name TEXT NOT NULL, config TEXT NOT NULL, interval_minutes INTEGER NOT NULL,
+                    enabled INTEGER NOT NULL, created_at TEXT NOT NULL, next_run_at TEXT NOT NULL,
+                    last_run_id TEXT, last_status TEXT, last_error TEXT,
+                    claim TEXT, lease_end TEXT,
+                    FOREIGN KEY (workflow_id, version) REFERENCES versions(workflow_id, version) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS due ON schedules(enabled, next_run_at);
                 CREATE TABLE IF NOT EXISTS recordings (
                     id TEXT PRIMARY KEY, metadata TEXT NOT NULL, source BLOB NOT NULL
                 );
@@ -186,16 +195,21 @@ class Store:
                 raise KeyError("Workflow no longer exists.")
 
     def add_run(self, workflow, workflow_id, status, rows_processed, details):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self.insert_run(db, workflow, workflow_id, status, rows_processed, details)
+
+    @staticmethod
+    def insert_run(db, workflow, workflow_id, status, rows_processed, details):
         run_id = identifier()
         name = workflow["name"]
         stamp = now()
-        with self.connect() as db:
-            if workflow_id and db.execute("SELECT 1 FROM workflows WHERE id=?", (workflow_id,)).fetchone() is None:
-                workflow_id = None
-            db.execute(
-                "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (run_id, workflow_id, name, status, stamp, rows_processed, encode(details)),
-            )
+        if workflow_id and db.execute("SELECT 1 FROM workflows WHERE id=?", (workflow_id,)).fetchone() is None:
+            workflow_id = None
+        db.execute(
+            "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (run_id, workflow_id, name, status, stamp, rows_processed, encode(details)),
+        )
         return {
             "id": run_id, "workflow_id": workflow_id, "name": name,
             "status": status, "created_at": stamp, "rows_processed": rows_processed, **details,

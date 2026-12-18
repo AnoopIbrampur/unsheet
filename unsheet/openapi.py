@@ -23,6 +23,13 @@ SECTIONS = {
     "/api/workflows/{workflow_id}/execute": [("post", "Execute saved workflow", 201, "SavedRun")],
     "/api/workflows/{workflow_id}/python": [("get", "Download standalone Python")],
     "/api/workflows/{workflow_id}/json": [("get", "Download workflow definition")],
+    "/api/schedules": [("get", "List local schedules"), ("post", "Pin a recurring run", 201, "Schedule")],
+    "/api/schedules/{schedule_id}": [
+        ("patch", "Pause or resume recurring runs", 200, "Toggle"), ("delete", "Delete schedule", 204)
+    ],
+    "/api/schedules/{schedule_id}/run": [("post", "Run a schedule immediately")],
+    "/api/runs/{run_id}/bundle": [("get", "Download automation ZIP")],
+    "/api/runs/{run_id}/sql": [("get", "Download DuckDB SQL for supported operations")],
     "/api/runs": [("get", "List recent runs"), ("post", "Execute a workflow", 201, "Run")],
     "/api/runs/{run_id}": [("get", "Read run report")],
     "/api/runs/{run_id}/results": [("get", "Read run output preview")],
@@ -30,6 +37,9 @@ SECTIONS = {
     "/api/runs/{run_id}/validation": [("get", "Download validation JSON")],
     "/api/runs/{run_id}/python": [("get", "Download standalone Python")],
     "/api/runs/{run_id}/json": [("get", "Download workflow definition")],
+    "/api/recordings/local": [("get", "Check local vision availability")],
+    "/api/recordings/example": [("post", "Load synthetic video and example inputs", 201)],
+    "/api/recordings/{recording_id}/local": [("post", "Review sampled frames locally", 200, "Frames")],
     "/api/recordings": [("post", "Upload reference recording", 201, "binary")],
     "/api/recordings/{recording_id}": [("get", "Read recording metadata"), ("delete", "Delete recording", 204)],
     "/api/recordings/{recording_id}/analyze": [("post", "Analyze or prepare review", 200, "Analysis")],
@@ -70,6 +80,15 @@ def _schemas():
         "DefinitionRequest": _object({"workflow": _reference("Workflow")}, ["workflow"]),
         "Generate": _object({"instruction": text, "inputs": bindings}, ["instruction", "inputs"]),
         "Infer": _object({"inputs": bindings, "expected_id": identity}, ["inputs", "expected_id"]),
+        "Schedule": _object(run_properties | {
+            "interval_minutes": {"type": "integer", "minimum": 1, "maximum": 525600},
+            "workflow_id": identity, "version": {"type": "integer", "minimum": 1},
+        }, ["inputs", "workflow_id", "version", "interval_minutes"]),
+        "Toggle": _object({"enabled": {"type": "boolean"}}, ["enabled"]),
+        "Frames": _object({"inputs": bindings, "frames": {
+            "type": "array", "minItems": 1, "maxItems": 8,
+            "items": _object({"time": {"type": "number"}, "image": text}, ["time", "image"]),
+        }}, ["inputs", "frames"]),
         "SavedRun": _object(run_properties, ["inputs"]),
         "Run": _object(run_properties | {"workflow": _reference("Workflow"), "workflow_id": identity}, ["inputs", "workflow"]),
         "Analysis": _object({"inputs": bindings, "send_to_openai": {"type": "boolean"}, "instruction": text}, ["inputs"]),
@@ -77,8 +96,10 @@ def _schemas():
 
 
 def _response_media(path):
-    if path.endswith("/python"):
+    if path.endswith(("/python", "/sql")):
         return {"text/plain": {"schema": {"type": "string"}}}
+    if path.endswith("/bundle"):
+        return {"application/zip": {"schema": {"type": "string", "format": "binary"}}}
     if path.endswith("/download"):
         return {"text/csv": {"schema": {"type": "string"}}}
     if path.endswith("/media"):
