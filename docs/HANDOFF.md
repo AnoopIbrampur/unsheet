@@ -20,6 +20,10 @@ To try the recording path, upload [the synthetic MP4](media/sales-recording.mp4)
 - Local recording intake and playback, an opt-in OpenAI text provider, and a consent-driven video adapter with timestamps and uncertainty.
 - Desktop and mobile screenshots, an original short recording, CI configuration, and API documentation including `/openapi.json`.
 
+## Reuse and inspection
+
+On rerun, match changed source headers to required columns in the draft. Save the mapping as a new version or use **Templates** to create a separate copy. **Version history** compares each stored definition with the latest one. **Step results** traces the main input and secondary join inputs, with before and after counts. Timings measure the operation calls and exclude intake, profiling, persistence and network overhead.
+
 ## Verification
 
 Use `make setup`, `make lint`, and `make test`. See [the browser runner](../tests/browser/) and [contributing](../CONTRIBUTING.md) for Chrome verification. With the OpenAI dependencies installed, the unit suite includes SDK contract tests that use in-memory responses.
@@ -46,8 +50,8 @@ A private, single-user browser preview runs only on the Mac's loopback address. 
 
 1. Collect a small evaluation corpus of synthetic and consented screen recordings with known workflows, then score operation accuracy and timestamp evidence.
 2. Benchmark the live video adapter on those recordings and measure whether users can fix the uncertain steps without replaying the whole recording.
-3. Add controlled schema repair for renamed and missing columns, with an explicit migration preview before reruns.
-4. Add reusable templates and run comparison so reviewers can see how changes in workflow versions affect output.
+3. Extend the reviewed column mapping flow with type-change detection and a preview of changed values.
+4. Compare outputs across two runs in addition to comparing their definitions.
 5. Add scheduled execution only after retries, retention, and customer data isolation have clear ownership and tests.
 
 For the first customer validation, recruit three operations analysts who manually reconcile exports or produce weekly reports. Ask each to provide two consecutive runs using synthetic or approved, redacted data. Watch them create the first workflow and rerun it on the second file. Track time to approved output, corrections required, discrepancies against their existing process, and whether they choose to reuse it the following week.

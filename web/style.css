@@ -268,3 +268,14 @@ tbody tr:nth-child(even) { background: #f9fbf8; }
 .callout details { margin-top: 8px; }
 
 .schema > span > b { flex-shrink: 0; max-width: 45%; overflow-wrap: anywhere; }
+.version-diff { padding: 10px 16px; min-width: 0; }
+.version-diff summary { color: var(--green); cursor: pointer; }
+.version-diff td { white-space: normal; overflow-wrap: anywhere; max-width: 320px; }
+.lineage { list-style: none; margin: 18px 0 0 8px; padding: 0 0 0 22px; border-left: 2px solid var(--line); }
+.lineage li { position: relative; padding: 6px 0; }
+.lineage li::before { content: ""; position: absolute; left: -29px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: var(--green); }
+.lineage details { border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; }
+.lineage summary { cursor: pointer; font-weight: 600; }
+.lineage dl { display: grid; grid-template-columns: 35% 1fr; gap: 6px; }
+.lineage dd { margin: 0; overflow-wrap: anywhere; }
+.lineage .branch { color: var(--green); font-weight: 600; }

@@ -1,3 +1,6 @@
+import {lineage} from './lineage.js';
+import {compareVersion} from './versions.js';
+import {applyMapping, repairPanel} from './repair.js';
 import {icon, esc, brand, number, label, date, table} from './ui.js';
 
 const routes = [
@@ -70,7 +73,7 @@ export function workspace(root) {
     state.error = '';
     if (screen === 'overview') state.overview = await api('/api/dashboard');
     if (screen === 'templates' || screen === 'overview') state.templates = await api('/api/templates');
-    if (screen === 'workflows') state.workflows = await api('/api/workflows');
+    if (screen === 'workflows' || screen === 'templates') state.workflows = await api('/api/workflows');
     if (screen === 'history') state.history = await api('/api/runs');
     if (screen === 'files' || screen === 'new') state.files = await api('/api/files');
   }
@@ -112,9 +115,9 @@ export function workspace(root) {
         <h3>${esc(item.name)}</h3><p>${esc(item.description || item.prompt)}</p>
         ${button('demo','Load demo','arrow','plain',`data-id="${esc(item.id)}"`)}</article>`).join('')}</div>`;
   }
-  function savedRows(items) {
+  function savedRows(items, copy=false) {
     if (!items.length) return empty('workflow','No saved workflows','Save a reviewed workflow to reuse it with a fresh file.',button('new','Create a workflow','plus','light'));
-    return `<div class="record-list">${items.map(item=>`<button type="button" data-action="open-workflow" data-id="${esc(item.id)}">
+    return `<div class="record-list">${items.map(item=>`<button type="button" data-action="${copy ? 'copy-workflow' : 'open-workflow'}" data-id="${esc(item.id)}">
       <span class="list-icon">${icon('workflow',17)}</span><span><b>${esc(item.name || item.workflow?.name)}</b><small>Version ${number(item.version || 1)} · ${date(item.updated_at || item.created_at)}</small></span>${icon('chevron',16)}</button>`).join('')}</div>`;
   }
   function runRows(items) {
@@ -162,6 +165,7 @@ export function workspace(root) {
       <label class="field">Workflow name<input id="workflow-name" value="${esc(workflow.name)}" maxlength="120"></label>
       ${workflow.summary ? `<p>${esc(workflow.summary)}</p>` : ''}
       ${workflow.inputs?.length ? `<div class="schema">${workflow.inputs.map(input=>`<span><b>${esc(input.id)}</b> ${esc(input.required_columns?.join(', '))}</span>`).join('')}</div>` : ''}
+      ${repairPanel(workflow,state.sources)}
       ${workflow.warnings?.length || workflow.assumptions?.length ? `<div class="callout" role="note">
         ${workflow.warnings?.length ? `<b>Review before execution</b><ul>${workflow.warnings.map(warning=>`<li>${esc(warning)}</li>`).join('')}</ul>` : ''}
         ${workflow.assumptions?.length ? `<b>Assumptions</b><ul>${workflow.assumptions.map(note=>`<li>${esc(note)}</li>`).join('')}</ul>` : ''}
@@ -184,7 +188,8 @@ export function workspace(root) {
         ${button('run','Run workflow','arrow','primary',workflow.steps.length?'':'disabled')}</div>
       ${state.versions ? `<div class="record-list static" aria-label="Workflow versions">${state.versions.map(version=>`<div>
         <span class="list-icon">${icon('clock',16)}</span><span><b>Version ${number(version.version)}</b><small>${date(version.created_at)}</small></span>
-        ${button('use-version','Open as draft','workflow','plain',`data-id="${number(version.version)}"`)}</div>`).join('')}</div>` : ''}
+        ${button('use-version','Open as draft','workflow','plain',`data-id="${version.version}"`)}</div>
+        ${compareVersion(version,state.versions[0])}`).join('')}</div>` : ''}
     </section>`;
   }
   function recordingPanel() {
@@ -267,7 +272,7 @@ export function workspace(root) {
     let body = '';
     if (state.tab === 'output') body = run.error ? `<div class="notice error" role="alert">${esc(run.error)}</div>` : table(run.output,{index:true,name:'Workflow output'});
     if (state.tab === 'input') body = table(run.input_preview,{index:true,name:'Original data'});
-    if (state.tab === 'steps') body = run.steps?.length ? `<div class="record-list static">${run.steps.map((step,i)=>`<div><span class="list-icon">${i+1}</span><span><b>${esc(label(step.operation || step.description || 'Step'))}</b><small>${number(step.rows_before)} → ${number(step.rows_after)} rows${step.duration_ms != null ? ` · ${esc(step.duration_ms)} ms` : ''}</small>${step.warnings?.length ? `<small>${esc(step.warnings.join(' · '))}</small>` : ''}</span></div>`).join('')}</div>` : '<p class="subtle">No step metrics are available.</p>';
+    if (state.tab === 'steps') body = lineage(run);
     if (state.tab === 'validation') body = validationView(run);
     if (state.tab === 'python') body = state.script ? `<pre class="code-block"><code>${esc(state.script)}</code></pre>` : '<p class="subtle">Loading exported Python…</p>';
     return `<section class="card work-panel" id="results">
@@ -296,7 +301,10 @@ export function workspace(root) {
     switch(state.screen) {
       case 'new': return builder();
       case 'workflows': return heading('Workflows','Reopen a saved workflow and rerun it with compatible data.',button('new','New workflow','plus','primary'))+`<section class="card">${savedRows(state.workflows)}</section>`;
-      case 'templates': return heading('Templates','Explore synthetic datasets and reusable workflow examples.')+templateCards(state.templates);
+      case 'templates': return heading('Templates','Explore synthetic datasets and reusable workflow examples.') +
+        templateCards(state.templates) + (state.workflows.length ? `<section class="card work-panel">
+          <h2>Use a saved workflow as a template</h2><p>Select a workflow to create an independent copy with fresh inputs.</p>
+          ${savedRows(state.workflows,true)}</section>` : '');
       case 'history': return heading('Execution history','Inspect past runs, validation reports, and exports.')+`<section class="card">${runRows(state.history)}</section>`;
       case 'files': return heading('Data files','Review and manage spreadsheets stored in this workspace.',button('new','Add files to a workflow','upload','primary'))+`<section class="card">${fileRows()}</section>`;
       case 'settings': return heading('Settings','Review how this Unsheet instance processes and stores data.')+`<section class="card work-panel"><h2>Workflow provider</h2><p><span class="pill green">${esc(label(state.provider || 'Local generator'))}</span></p><p>The local provider works without an API key. A configured OpenAI provider receives instructions and column metadata for workflow generation.</p><h2>Local storage</h2><p>This single-user workspace runs on this computer. Use <a class="text-link" href="#files">Data files</a> to remove uploaded files.</p></section>`;
@@ -373,16 +381,18 @@ export function workspace(root) {
       return;
     }
     if (name==='demo') return job(()=>demo(id),'Loading demo…');
-    if (name==='open-workflow') return job(async()=>{
+    if (name==='open-workflow' || name==='copy-workflow') return job(async()=>{
       const saved=await api(endpoint('workflows',id));
       reset();
-      state.saved=saved;
-      state.workflow=saved.workflow;
+      const copy = name==='copy-workflow';
+      state.saved=copy ? null : saved;
+      state.workflow=structuredClone(saved.workflow);
+      if (copy) state.workflow.name = ('Copy of ' + saved.name).slice(0,120);
       state.sources=Object.fromEntries((state.workflow.inputs || []).map(input=>[input.id,null]));
       state.files=await api('/api/files');
       state.screen='new';
       history.replaceState(null,'','/app#new');
-      state.message='Saved workflow opened. Select compatible inputs to rerun it.';
+      state.message=copy ? 'Template copied. Select fresh inputs and save as a new workflow.' : 'Saved workflow opened. Select compatible inputs to rerun it.';
     },'Opening workflow…');
     if (name==='open-run') return job(async()=>{
       state.result=await api(endpoint('runs',id));
@@ -483,6 +493,16 @@ export function workspace(root) {
       state.message='Workflow drafted. Review each step before running it.';
       showPanel('review');
     },'Generating workflow…');
+    if (name==='apply-mapping' || name==='clear-mapping') {
+      const input = state.workflow.inputs[n];
+      if (name==='clear-mapping') delete input.column_mapping;
+      else if (!applyMapping(control.closest('[data-mapping]'), input)) return;
+      state.result=null;
+      state.error='';
+      state.message='Draft updated. Run the workflow to check the result before saving.';
+      render();
+      return;
+    }
     if (name==='run') return job(async()=>{
       const inputs=requireFiles();
       const spec=state.workflow.inputs || [];
@@ -507,6 +527,7 @@ export function workspace(root) {
       const version=state.versions?.find(item=>item.version===Number(id));
       if (!version) return;
       state.workflow=structuredClone(version.workflow);
+      state.sources=Object.fromEntries(state.workflow.inputs.map(input=>[input.id,state.sources[input.id] || null]));
       state.result=null;
       state.script=null;
       state.stepEditor=null;

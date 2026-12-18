@@ -12,4 +12,5 @@
 - [x] Create the private GitHub repository and establish main branch tracking.
 - [x] Prepare documentation, reproducible tests, and the handoff.
 - [ ] Evaluate live recording understanding once an API project and spending are authorized.
-- [ ] Apply workflow repair, scheduling, SQL export, and hosted authentication in subsequent work.
+- [x] Add reviewed column mappings, independent template copies, version comparisons and per-step lineage with measured timing.
+- [ ] Evaluate scheduling, SQL export, and hosted authentication in subsequent work.

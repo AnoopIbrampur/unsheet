@@ -39,6 +39,14 @@ The four [synthetic examples](examples/) cover sales reporting, customer reconci
 
 [Landing](docs/screenshots/landing.png) · [Workflow review](docs/screenshots/workflow-editor.png) · [Validation](docs/screenshots/validation.png) · [Mobile](docs/screenshots/mobile-builder.png)
 
+## Reusing a report when the export changes
+
+Open **Workflows** and select a saved workflow. If a fresh file has renamed columns, the editor suggests unambiguous matches based on spelling, spacing and capitalization. Choose the correct sources and select **Apply mapping to draft**. Run and check the result before saving a new version. **Version history** shows the differences from the latest saved definition and can reopen an earlier draft.
+
+Open **Templates** to create a separate workflow from any saved definition. The copy starts with empty file bindings. **Step results** traces the output through each transformation, including secondary inputs, counts and measured operation time.
+
+[Column repair](docs/screenshots/repair.png) · [Data lineage](docs/screenshots/lineage.png)
+
 ## Standalone execution
 
 Download the script from the **Python** tab. With the sales example:

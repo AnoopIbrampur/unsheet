@@ -17,8 +17,8 @@ const assert = require('node:assert/strict');
  const png = async (page,name) => {
    if (!screenshots) return;
    const panel={
-    'data-preview': '.source-list', 'workflow-editor':'#review',
-    'execution-results':'#results', 'validation':'#results', 'python-export':'#results',
+    'data-preview': '.source-list', 'workflow-editor':'#review', 'repair':'#review',
+    'execution-results':'#results', 'lineage':'#results', 'validation':'#results', 'python-export':'#results',
    }[name];
    const options={path:path.join(repo,'docs/screenshots',name+'.png'),animations:'disabled'};
    return panel ? page.locator(panel).screenshot(options) : page.screenshot({...options,fullPage:true});
@@ -88,6 +88,10 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Run workflow'}).click();
   await page.getByText('Verified against expected').waitFor();
   await png(page,'execution-results');
+  await page.getByRole('button',{name:'Step results'}).click();
+  await page.getByRole('list',{name:'Data lineage'}).getByText(/Drop duplicates/).click();
+  await page.getByText('5,945 → 5,800',{exact:true}).waitFor();
+  await png(page,'lineage');
   const csvReady=page.waitForEvent('download');
   await page.getByRole('link',{name:'Download CSV'}).click();
   const csv=await csvReady;
@@ -120,6 +124,24 @@ const assert = require('node:assert/strict');
   await page.getByText('No expected file was supplied',{exact:false}).waitFor();
   await page.getByRole('cell',{name:'Duplicate rows'}).waitFor();
   await page.getByRole('button',{name:'Remove',exact:true}).first().click();
+  await page.getByLabel('Upload sales').setInputFiles({
+    name:'replacement.csv',mimeType:'text/csv',
+    buffer:Buffer.from('Transaction ID,region,quantity,unit_price,discount,status\nTX7,west,2,10,0,Completed\n'),
+  });
+  await page.getByText('replacement.csv uploaded.').waitFor();
+  assert.equal(await page.getByLabel('Source for transaction_id').inputValue(),'Transaction ID');
+  await png(page,'repair');
+  await page.getByRole('button',{name:'Apply mapping to draft'}).click();
+  await page.getByRole('button',{name:'Run workflow'}).click();
+  await page.getByRole('cell',{name:'West',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Save new version'}).click();
+  await page.getByText('Saved version 2.').waitFor();
+  await page.getByRole('button',{name:'Version history'}).click();
+  await page.getByText('Compare with version 2').click();
+  await page.getByRole('cell',{name:'sales mapping'}).waitFor();
+  await page.getByRole('button',{name:'Open as draft'}).last().click();
+  await page.getByText('Version 1 opened as a draft.').waitFor();
+  await page.getByRole('button',{name:'Remove',exact:true}).first().click();
   await page.getByLabel('Or use a workspace file').first().selectOption(options.find(option=>option.name==='tiny.csv').id);
   await page.getByRole('button',{name:'Run workflow'}).click();
   await page.getByRole('alert').waitFor();
@@ -130,6 +152,15 @@ const assert = require('node:assert/strict');
   page.on('dialog', dialog=>dialog.accept());
   await page.getByText('tiny.csv',{exact:true}).locator('../..').getByRole('button',{name:'Delete'}).click();
   await page.getByText('File deleted.').waitFor();
+
+  await page.getByRole('link',{name:'Templates',exact:true}).click();
+  await page.getByRole('button',{name:new RegExp(workflowName)}).click();
+  await page.getByText('Template copied.',{exact:false}).waitFor();
+  assert.equal(await page.getByLabel('Workflow name').inputValue(),'Copy of '+workflowName);
+  await page.getByRole('button',{name:'Save workflow',exact:true}).click();
+  await page.getByText('Saved version 1.').waitFor();
+  const savedWorkflows=await (await page.request.get(base+'/api/workflows')).json();
+  assert.deepEqual(savedWorkflows.map(item=>item.version).sort(),[1,2]);
 
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,deviceScaleFactor:1,reducedMotion:'reduce'});
   mobile.on('pageerror',error=>errors.push(error.message));
