@@ -1,0 +1,63 @@
+{
+  "name": "Basketball scouting",
+  "summary": "Rank eligible players with per-game and efficiency stats.",
+  "inputs": [
+    {
+      "id": "players",
+      "required_columns": [
+        "player_name",
+        "team",
+        "points",
+        "games_played",
+        "assists",
+        "turnovers",
+        "field_goal_attempts",
+        "free_throw_attempts"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "operation": "filter",
+      "column": "games_played",
+      "operator": "greater_than_or_equal",
+      "value": 15
+    },
+    {
+      "operation": "calculate",
+      "column": "points_per_game",
+      "expression": "points / games_played"
+    },
+    {
+      "operation": "calculate",
+      "column": "assist_turnover",
+      "expression": "assists / turnovers"
+    },
+    {
+      "operation": "calculate",
+      "column": "true_shooting",
+      "expression": "points / (2 * (field_goal_attempts + 0.44 * free_throw_attempts))"
+    },
+    {
+      "operation": "sort",
+      "columns": [
+        "points_per_game"
+      ],
+      "descending": true
+    },
+    {
+      "operation": "select",
+      "columns": [
+        "player_name",
+        "team",
+        "points_per_game",
+        "assist_turnover",
+        "true_shooting"
+      ]
+    }
+  ],
+  "assumptions": [
+    "Players need at least 15 games to qualify."
+  ],
+  "warnings": []
+}

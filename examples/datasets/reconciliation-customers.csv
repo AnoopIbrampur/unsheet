@@ -1,0 +1,301 @@
+customer_id,segment
+C-0001,Mid-market
+C-0002,Enterprise
+C-0003,Enterprise
+C-0004,Small business
+C-0005,Enterprise
+C-0006,Mid-market
+C-0007,Mid-market
+C-0008,Enterprise
+C-0009,Small business
+C-0010,Mid-market
+C-0011,Mid-market
+C-0012,Small business
+C-0013,Mid-market
+C-0014,Small business
+C-0015,Mid-market
+C-0016,Mid-market
+C-0017,Enterprise
+C-0018,Small business
+C-0019,Enterprise
+C-0020,Small business
+C-0021,Enterprise
+C-0022,Enterprise
+C-0023,Small business
+C-0024,Enterprise
+C-0025,Mid-market
+C-0026,Small business
+C-0027,Small business
+C-0028,Enterprise
+C-0029,Mid-market
+C-0030,Enterprise
+C-0031,Small business
+C-0032,Enterprise
+C-0033,Small business
+C-0034,Mid-market
+C-0035,Enterprise
+C-0036,Enterprise
+C-0037,Enterprise
+C-0038,Small business
+C-0039,Enterprise
+C-0040,Mid-market
+C-0041,Mid-market
+C-0042,Small business
+C-0043,Mid-market
+C-0044,Mid-market
+C-0045,Small business
+C-0046,Mid-market
+C-0047,Small business
+C-0048,Mid-market
+C-0049,Mid-market
+C-0050,Small business
+C-0051,Small business
+C-0052,Enterprise
+C-0053,Mid-market
+C-0054,Small business
+C-0055,Enterprise
+C-0056,Small business
+C-0057,Enterprise
+C-0058,Small business
+C-0059,Mid-market
+C-0060,Mid-market
+C-0061,Small business
+C-0062,Mid-market
+C-0063,Enterprise
+C-0064,Mid-market
+C-0065,Mid-market
+C-0066,Mid-market
+C-0067,Enterprise
+C-0068,Small business
+C-0069,Small business
+C-0070,Mid-market
+C-0071,Mid-market
+C-0072,Small business
+C-0073,Mid-market
+C-0074,Mid-market
+C-0075,Enterprise
+C-0076,Small business
+C-0077,Enterprise
+C-0078,Enterprise
+C-0079,Enterprise
+C-0080,Mid-market
+C-0081,Small business
+C-0082,Mid-market
+C-0083,Enterprise
+C-0084,Small business
+C-0085,Mid-market
+C-0086,Enterprise
+C-0087,Enterprise
+C-0088,Enterprise
+C-0089,Mid-market
+C-0090,Mid-market
+C-0091,Small business
+C-0092,Small business
+C-0093,Small business
+C-0094,Enterprise
+C-0095,Small business
+C-0096,Enterprise
+C-0097,Enterprise
+C-0098,Enterprise
+C-0099,Small business
+C-0100,Mid-market
+C-0101,Small business
+C-0102,Small business
+C-0103,Enterprise
+C-0104,Mid-market
+C-0105,Small business
+C-0106,Mid-market
+C-0107,Enterprise
+C-0108,Enterprise
+C-0109,Mid-market
+C-0110,Mid-market
+C-0111,Enterprise
+C-0112,Small business
+C-0113,Small business
+C-0114,Small business
+C-0115,Enterprise
+C-0116,Mid-market
+C-0117,Mid-market
+C-0118,Enterprise
+C-0119,Small business
+C-0120,Small business
+C-0121,Mid-market
+C-0122,Mid-market
+C-0123,Enterprise
+C-0124,Mid-market
+C-0125,Mid-market
+C-0126,Enterprise
+C-0127,Enterprise
+C-0128,Mid-market
+C-0129,Enterprise
+C-0130,Mid-market
+C-0131,Enterprise
+C-0132,Enterprise
+C-0133,Mid-market
+C-0134,Mid-market
+C-0135,Small business
+C-0136,Small business
+C-0137,Enterprise
+C-0138,Enterprise
+C-0139,Enterprise
+C-0140,Enterprise
+C-0141,Mid-market
+C-0142,Small business
+C-0143,Enterprise
+C-0144,Enterprise
+C-0145,Mid-market
+C-0146,Enterprise
+C-0147,Enterprise
+C-0148,Small business
+C-0149,Mid-market
+C-0150,Small business
+C-0151,Small business
+C-0152,Enterprise
+C-0153,Mid-market
+C-0154,Mid-market
+C-0155,Mid-market
+C-0156,Mid-market
+C-0157,Enterprise
+C-0158,Mid-market
+C-0159,Enterprise
+C-0160,Small business
+C-0161,Enterprise
+C-0162,Enterprise
+C-0163,Mid-market
+C-0164,Mid-market
+C-0165,Enterprise
+C-0166,Enterprise
+C-0167,Small business
+C-0168,Small business
+C-0169,Small business
+C-0170,Small business
+C-0171,Mid-market
+C-0172,Mid-market
+C-0173,Small business
+C-0174,Enterprise
+C-0175,Enterprise
+C-0176,Mid-market
+C-0177,Enterprise
+C-0178,Small business
+C-0179,Enterprise
+C-0180,Enterprise
+C-0181,Enterprise
+C-0182,Small business
+C-0183,Enterprise
+C-0184,Small business
+C-0185,Mid-market
+C-0186,Mid-market
+C-0187,Small business
+C-0188,Small business
+C-0189,Enterprise
+C-0190,Mid-market
+C-0191,Enterprise
+C-0192,Enterprise
+C-0193,Mid-market
+C-0194,Small business
+C-0195,Mid-market
+C-0196,Mid-market
+C-0197,Enterprise
+C-0198,Mid-market
+C-0199,Small business
+C-0200,Mid-market
+C-0201,Mid-market
+C-0202,Mid-market
+C-0203,Mid-market
+C-0204,Enterprise
+C-0205,Enterprise
+C-0206,Small business
+C-0207,Small business
+C-0208,Small business
+C-0209,Small business
+C-0210,Small business
+C-0211,Enterprise
+C-0212,Mid-market
+C-0213,Small business
+C-0214,Mid-market
+C-0215,Mid-market
+C-0216,Mid-market
+C-0217,Mid-market
+C-0218,Small business
+C-0219,Mid-market
+C-0220,Enterprise
+C-0221,Mid-market
+C-0222,Small business
+C-0223,Small business
+C-0224,Enterprise
+C-0225,Mid-market
+C-0226,Mid-market
+C-0227,Mid-market
+C-0228,Enterprise
+C-0229,Mid-market
+C-0230,Enterprise
+C-0231,Mid-market
+C-0232,Mid-market
+C-0233,Small business
+C-0234,Enterprise
+C-0235,Mid-market
+C-0236,Mid-market
+C-0237,Enterprise
+C-0238,Small business
+C-0239,Enterprise
+C-0240,Mid-market
+C-0241,Mid-market
+C-0242,Enterprise
+C-0243,Mid-market
+C-0244,Enterprise
+C-0245,Mid-market
+C-0246,Mid-market
+C-0247,Mid-market
+C-0248,Small business
+C-0249,Enterprise
+C-0250,Mid-market
+C-0251,Small business
+C-0252,Enterprise
+C-0253,Enterprise
+C-0254,Enterprise
+C-0255,Small business
+C-0256,Mid-market
+C-0257,Small business
+C-0258,Small business
+C-0259,Enterprise
+C-0260,Enterprise
+C-0261,Enterprise
+C-0262,Mid-market
+C-0263,Enterprise
+C-0264,Small business
+C-0265,Mid-market
+C-0266,Enterprise
+C-0267,Mid-market
+C-0268,Mid-market
+C-0269,Enterprise
+C-0270,Mid-market
+C-0271,Mid-market
+C-0272,Small business
+C-0273,Small business
+C-0274,Enterprise
+C-0275,Mid-market
+C-0276,Small business
+C-0277,Enterprise
+C-0278,Enterprise
+C-0279,Mid-market
+C-0280,Small business
+C-0281,Enterprise
+C-0282,Enterprise
+C-0283,Enterprise
+C-0284,Enterprise
+C-0285,Enterprise
+C-0286,Mid-market
+C-0287,Small business
+C-0288,Mid-market
+C-0289,Enterprise
+C-0290,Small business
+C-0291,Mid-market
+C-0292,Small business
+C-0293,Small business
+C-0294,Enterprise
+C-0295,Small business
+C-0296,Mid-market
+C-0297,Enterprise
+C-0298,Small business
+C-0299,Mid-market
+C-0300,Enterprise

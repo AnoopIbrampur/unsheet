@@ -1,0 +1,51 @@
+{
+  "name": "Outstanding invoices",
+  "summary": "Deduplicate invoices and list items with no payment date.",
+  "inputs": [
+    {
+      "id": "invoices",
+      "required_columns": [
+        "invoice_id",
+        "vendor",
+        "payment_date",
+        "due_date"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "operation": "drop_duplicates",
+      "columns": [
+        "invoice_id"
+      ]
+    },
+    {
+      "operation": "trim",
+      "columns": [
+        "vendor"
+      ]
+    },
+    {
+      "operation": "title",
+      "columns": [
+        "vendor"
+      ]
+    },
+    {
+      "operation": "filter",
+      "column": "payment_date",
+      "operator": "is_null",
+      "value": null
+    },
+    {
+      "operation": "sort",
+      "columns": [
+        "due_date"
+      ]
+    }
+  ],
+  "assumptions": [
+    "A blank payment date places an invoice on the outstanding report."
+  ],
+  "warnings": []
+}

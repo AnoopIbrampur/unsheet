@@ -1,0 +1,87 @@
+{
+  "name": "Customer reconciliation",
+  "summary": "Link orders to customers and summarize completed sales.",
+  "inputs": [
+    {
+      "id": "transactions",
+      "required_columns": [
+        "customer_id",
+        "status",
+        "revenue"
+      ]
+    },
+    {
+      "id": "customers",
+      "required_columns": [
+        "customer_id",
+        "segment"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "operation": "filter",
+      "column": "status",
+      "operator": "equals",
+      "value": "Completed"
+    },
+    {
+      "operation": "join",
+      "right": "customers",
+      "left_on": [
+        "customer_id"
+      ],
+      "right_on": [
+        "customer_id"
+      ],
+      "how": "left"
+    },
+    {
+      "operation": "fill_missing",
+      "column": "segment",
+      "value": "Unmatched"
+    },
+    {
+      "operation": "group_by",
+      "columns": [
+        "segment",
+        "customer_id"
+      ],
+      "aggregations": [
+        {
+          "column": "revenue",
+          "function": "sum",
+          "alias": "lifetime_revenue"
+        }
+      ]
+    },
+    {
+      "operation": "group_by",
+      "columns": [
+        "segment"
+      ],
+      "aggregations": [
+        {
+          "column": null,
+          "function": "count",
+          "alias": "customers"
+        },
+        {
+          "column": "lifetime_revenue",
+          "function": "sum",
+          "alias": "revenue"
+        }
+      ]
+    },
+    {
+      "operation": "sort",
+      "columns": [
+        "segment"
+      ]
+    }
+  ],
+  "assumptions": [
+    "Orders with no matching customer are retained in the Unmatched segment."
+  ],
+  "warnings": []
+}

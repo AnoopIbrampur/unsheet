@@ -1,0 +1,78 @@
+{
+  "name": "Weekly sales reporting",
+  "summary": "Summarize net sales revenue by region.",
+  "inputs": [
+    {
+      "id": "sales",
+      "required_columns": [
+        "transaction_id",
+        "region",
+        "quantity",
+        "unit_price",
+        "discount",
+        "status"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "operation": "drop_duplicates",
+      "columns": [
+        "transaction_id"
+      ]
+    },
+    {
+      "operation": "trim",
+      "columns": [
+        "region"
+      ]
+    },
+    {
+      "operation": "title",
+      "columns": [
+        "region"
+      ]
+    },
+    {
+      "operation": "fill_missing",
+      "column": "region",
+      "value": "Unknown"
+    },
+    {
+      "operation": "filter",
+      "column": "status",
+      "operator": "not_equals",
+      "value": "Cancelled"
+    },
+    {
+      "operation": "calculate",
+      "column": "net_revenue",
+      "expression": "quantity * unit_price * (1 - discount)"
+    },
+    {
+      "operation": "group_by",
+      "columns": [
+        "region"
+      ],
+      "aggregations": [
+        {
+          "column": "net_revenue",
+          "function": "sum",
+          "alias": "revenue"
+        }
+      ]
+    },
+    {
+      "operation": "sort",
+      "columns": [
+        "revenue"
+      ],
+      "descending": true
+    }
+  ],
+  "assumptions": [
+    "Keep the first transaction with each ID.",
+    "Pending sales are included."
+  ],
+  "warnings": []
+}
