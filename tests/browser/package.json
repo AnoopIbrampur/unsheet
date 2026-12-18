@@ -1,0 +1,10 @@
+{
+  "name": "unsheet-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node smoke.cjs"
+  },
+  "dependencies": {
+    "playwright": "1.57.0"
+  }
+}
