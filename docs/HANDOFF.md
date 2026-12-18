@@ -24,6 +24,10 @@ To try the recording path, upload [the synthetic MP4](media/sales-recording.mp4)
 
 On rerun, match changed source headers to required columns in the draft. Save the mapping as a new version or use **Templates** to create a separate copy. **Version history** compares each stored definition with the latest one. **Step results** traces the main input and secondary join inputs, with before and after counts. Timings measure the operation calls and exclude intake, profiling, persistence and network overhead.
 
+## Automation tools
+
+**Schedules** repeats a saved version with the selected uploaded files while the server runs. Use **Run now** to test a schedule immediately. Opening a successful run exposes the standalone Python script, a DuckDB query where supported, and a portable ZIP. The ZIP includes validation details and excludes the original spreadsheets. The CLI accepts the same JSON workflow with `python3 -m unsheet run`.
+
 ## Verification
 
 Use `make setup`, `make lint`, and `make test`. See [the browser runner](../tests/browser/) and [contributing](../CONTRIBUTING.md) for Chrome verification. With the OpenAI dependencies installed, the unit suite includes SDK contract tests that use in-memory responses.
@@ -43,7 +47,7 @@ A private, single-user browser preview runs only on the Mac's loopback address. 
 - The local demo and validation require no credentials.
 - Live OpenAI text and recording analysis require `OPENAI_API_KEY`, an authorized budget, and access to the configured model. No live OpenAI requests were used during development.
 - Live extraction accuracy and failure modes remain unverified. MOV and WebM can be reviewed locally. The optional video adapter currently expects MP4.
-- The app has no authentication, tenancy, hosting, background scheduling, or SQL export. Keep it on the local machine. See [security](../SECURITY.md) and [known limitations](KNOWN_LIMITATIONS.md).
+- The app supports local recurring runs and compatible DuckDB SQL exports. Authentication, tenancy and cloud hosting remain future work. Keep it on the local machine. See [security](../SECURITY.md) and [known limitations](KNOWN_LIMITATIONS.md).
 - No license has been selected. Choose a license before any planned open-source release. The local default requires no other founder action.
 
 ## WHAT I WOULD BUILD NEXT
@@ -52,7 +56,7 @@ A private, single-user browser preview runs only on the Mac's loopback address. 
 2. Benchmark the live video adapter on those recordings and measure whether users can fix the uncertain steps without replaying the whole recording.
 3. Extend the reviewed column mapping flow with type-change detection and a preview of changed values.
 4. Compare outputs across two runs in addition to comparing their definitions.
-5. Add scheduled execution only after retries, retention, and customer data isolation have clear ownership and tests.
+5. Extend schedules with reviewed source refresh, retention limits and visible retry history.
 
 For the first customer validation, recruit three operations analysts who manually reconcile exports or produce weekly reports. Ask each to provide two consecutive runs using synthetic or approved, redacted data. Watch them create the first workflow and rerun it on the second file. Track time to approved output, corrections required, discrepancies against their existing process, and whether they choose to reuse it the following week.
 

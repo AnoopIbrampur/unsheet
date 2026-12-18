@@ -21,3 +21,13 @@ The generated Python script includes the vetted parser and engine source alongsi
 ## Scaling boundary
 
 SQLite and in-process tables fit a loopback portfolio MVP. Production would need authenticated ownership, durable job queues, isolated resource budgets and retention, structured logs, migrations, and a separate blob store. Those changes should preserve the definition format and deterministic execution semantics.
+
+## Local recurring execution
+
+A single worker per server polls SQLite every five seconds. Each schedule references one immutable workflow version and fixed uploaded file IDs. Missed intervals produce one run on restart. The next interval starts at completion. A manually requested run leaves the regular deadline in place.
+
+A worker obtains an exclusive claim inside a short SQLite write transaction. Execution runs outside the transaction. A second transaction checks claim ownership, stores the report, and advances the deadline together. A stale claim expires after 15 minutes. Pausing a running automatic schedule invalidates its claim, discarding pending results. A failed evaluation pauses the schedule and retains an error report. Deleting a saved workflow cascades to its schedules. Historical run snapshots remain accessible.
+
+## Portability
+
+The JSON CLI and generated script share the same input and output handling. A successful run can be packaged locally as a ZIP. DuckDB SQL generation uses the stored input column names and emits a query for supported transformations. SQL is only downloaded, with parity checks performed in isolated test databases.

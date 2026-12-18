@@ -1,4 +1,4 @@
-import {icon, brand, table} from './ui.js';
+import {icon, brand, esc, table} from './ui.js';
 
 const raw = {columns:['transaction_id','region','status','revenue'],rows:[
   ['TX-1042',' North ','Completed',1240],['TX-1042',' North ','Completed',1240],
@@ -10,11 +10,11 @@ const completed = unique.filter(row=>row[2] !== 'Cancelled');
 const normalized = completed.map(([id, region, status, revenue])=>[id,region ? region.trim().toLowerCase().replace(/^./, c=>c.toUpperCase()) : 'Unknown',status,revenue]);
 const grouped = Object.entries(normalized.reduce((totals, row)=>({...totals,[row[1]]:(totals[row[1]] || 0)+row[3]}),{}));
 const stages = [
-  ['grid','Raw transactions',raw],
-  ['layers','Remove duplicates',{...raw,rows:unique}],
-  ['filter','Filter cancelled orders',{...raw,rows:completed}],
-  ['refresh','Normalize regions',{...raw,rows:normalized}],
-  ['check','Aggregate revenue',{columns:['region','total_revenue'],rows:grouped}],
+  ['grid','Raw transactions',raw,'Start with the transaction export. This sample includes a duplicate, a cancelled order, and inconsistent regions.'],
+  ['layers','Remove duplicates',{...raw,rows:unique},'Keep the first row for each transaction ID.'],
+  ['filter','Filter cancelled orders',{...raw,rows:completed},'Remove cancelled orders so they are excluded from the weekly report.'],
+  ['refresh','Normalize regions',{...raw,rows:normalized},'Trim extra spaces, standardize casing, and label missing regions as Unknown.'],
+  ['check','Aggregate revenue',{columns:['region','total_revenue'],rows:grouped},'Sum revenue within each region and return one row per region.'],
 ];
 
 export function landing(root) {
@@ -24,25 +24,36 @@ export function landing(root) {
   </div></header>
   <main id="main">
     <section class="hero site-wrap">
-      <div class="hero-text">
-        <div class="eyebrow"><span class="status-dot"></span> Spreadsheet workflow automation</div>
-        <h1>Record it once.<br><em>Automate it forever.</em></h1>
-        <p>Turn recurring spreadsheet work into reusable data pipelines. Describe the job, review each transformation, and rerun it next week with a new file.</p>
-        <div class="hero-actions"><a class="button primary" href="/app?demo=sales">Try the interactive demo ${icon('arrow',17)}</a><a class="button light" href="/app#new">Create a workflow</a></div>
-        <div class="hero-meta">${icon('shield',16)} Runs locally <span></span> CSV and Excel <span></span> Python export</div>
-      </div>
-      <div class="hero-preview" aria-label="Interactive pipeline preview">
-        <div class="preview-top"><div class="chrome-dots"><i></i><i></i><i></i></div><span>Weekly sales reporting</span><span class="preview-mark">${icon('workflow',16)}</span></div>
-        <div class="preview-body">
-          <div class="preview-steps"><div class="micro">TRANSFORMATIONS</div>
-            ${stages.map(([symbol,title], i) => `<button type="button" data-stage="${i}" aria-pressed="${i === 4}">${icon(symbol,15)}<span>${title}</span>${icon('chevron',12)}</button>`).join('')}
-          </div>
-          <div class="preview-result"><div class="preview-result-head"><span id="preview-title"></span><span id="preview-count"></span></div><div id="preview-table"></div><p class="preview-note">${icon('check',14)} Each step has a preview</p></div>
+      <div class="hero-intro">
+        <div class="hero-text">
+          <h1>Record it once.<br><em>Automate it forever.</em></h1>
+        </div>
+        <div class="hero-description">
+          <p>Give Unsheet a spreadsheet and show it what you do. Review the steps, check the result, and rerun the workflow on next week’s file.</p>
+          <div class="hero-actions"><a class="button primary" href="/app?demo=sales">Try the interactive demo ${icon('arrow',17)}</a><a class="button plain" href="/app#new">Create a workflow</a></div>
         </div>
       </div>
+      <div class="hero-preview" aria-label="Interactive sales report preview">
+        <header class="preview-top">
+          <span class="preview-mark">${icon('workflow',18)}</span>
+          <div><strong>Weekly sales reporting</strong><span class="preview-context">Sample workflow</span></div>
+          <span class="preview-source">${icon('file',15)} transactions.csv</span>
+        </header>
+        <div class="preview-body">
+          <div class="preview-steps" aria-label="Transformation steps">
+            ${stages.map(([symbol,title], i) => `<button type="button" data-stage="${i}" aria-pressed="${i === 4}">
+              ${icon(symbol,17)}<span>${title}</span>${icon('chevron',14)}</button>`).join('')}
+          </div>
+          <div class="preview-result">
+            <div class="preview-result-head"><div><h2 id="preview-title"></h2><p id="preview-detail"></p></div><span class="preview-count" id="preview-count" role="status"></span></div>
+            <div id="preview-table"></div><div class="preview-chart" id="preview-chart"></div>
+          </div>
+        </div>
+      </div>
+      <div class="hero-meta">${icon('shield',16)} Runs locally <span></span> CSV and Excel <span></span> Python and SQL export</div>
     </section>
     <section class="site-wrap how" id="how">
-      <div class="section-heading"><span class="eyebrow">How it works</span><h2>Make the steps repeatable.</h2><p>Keep the business rules with the workflow so anyone can review the result and run it again.</p></div>
+      <div class="section-heading"><span class="eyebrow">How it works</span><h2>From spreadsheet to workflow</h2></div>
       <div class="feature-grid">
         <article><span class="feature-icon">${icon('upload')}</span><h3>Start with a spreadsheet</h3><p>Upload CSV or XLSX files and inspect column types, missing values, and sample rows.</p></article>
         <article><span class="feature-icon">${icon('workflow')}</span><h3>Describe the work</h3><p>Draft a workflow from written instructions, then review and edit the proposed steps. A screen recording can accompany the description for review.</p></article>
@@ -57,16 +68,20 @@ export function landing(root) {
       <details><summary>What work can I automate?</summary><p>Try recurring sales reports, invoice cleanup, or customer reconciliation. Use supported operations such as filters, deduplication, joins, and grouping.</p></details>
       <details><summary>Where do my files go?</summary><p>The local workspace stores files and history on this computer. The default workflow generator runs locally without an API key.</p></details>
       <details><summary>Can I verify a report before sharing it?</summary><p>Yes. Supply an expected result, review the comparison, and inspect the changes made at each step.</p></details>
-      <details><summary>Can I take the automation with me?</summary><p>Download the workflow definition, its processed result, or a standalone Python script.</p></details>
+      <details><summary>Can I take the automation with me?</summary><p>Download the workflow definition, its processed result, or a standalone Python script. Compatible workflows also export to DuckDB SQL.</p></details>
     </div></section>
   </main>
   <footer class="site-footer"><div class="site-wrap">${brand()}<span>Reusable spreadsheet workflows</span><a class="text-link" href="/app">Open workspace ${icon('diagonal',15)}</a></div></footer>`;
 
   function draw(index) {
-    const [, title, data] = stages[index];
+    const [, title, data, detail] = stages[index];
     root.querySelector('#preview-title').textContent = title;
-    root.querySelector('#preview-count').textContent = `${data.rows.length} rows`;
+    root.querySelector('#preview-count').textContent = `${data.rows.length} ${index===4?'output rows':'rows'}`;
+    root.querySelector('#preview-detail').textContent = detail;
     root.querySelector('#preview-table').innerHTML = table(data);
+    const max=Math.max(...grouped.map(([,revenue])=>revenue));
+    root.querySelector('#preview-chart').innerHTML = index===4 ? `<div aria-hidden="true" class="report-bars">${grouped.map(([region,revenue])=>`
+      <div><span>${esc(region)}</span><div class="report-track"><i style="width:${revenue/max*100}%"></i></div></div>`).join('')}</div>` : '';
     root.querySelectorAll('[data-stage]').forEach(button => {
       button.setAttribute('aria-pressed', Number(button.dataset.stage) === index);
     });

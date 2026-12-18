@@ -22,6 +22,13 @@ Base URL is `http://127.0.0.1:8765`. JSON requests use `Content-Type: applicatio
 | POST /api/runs | Send a workflow and file bindings to execute. |
 | POST /api/workflows/{id}/execute | Run the saved workflow with the requested file bindings. |
 | GET /api/runs, GET /api/runs/{id} | Retrieve execution history or a run report and preview. |
+| GET /api/runs/{id}/sql | Download DuckDB SQL. An unsupported step returns 422 with a reason. |
+| GET /api/runs/{id}/bundle | Download a portable ZIP for a successful run. |
+| GET /api/schedules | List recurring runs, pinned versions, file bindings, and status. |
+| POST /api/schedules | Supply a saved workflow ID, version, input bindings and interval in whole minutes. |
+| PATCH /api/schedules/{id} | Pause or resume using the boolean field `enabled`. |
+| POST /api/schedules/{id}/run | Run now, retaining the existing deadline and pause state. |
+| DELETE /api/schedules/{id} | Remove the schedule and keep previous run reports. |
 | GET /api/runs/{id}/download | Download the complete CSV output. |
 | GET /api/runs/{id}/python or /json | Download the standalone script or definition captured for the run. |
 | GET /api/runs/{id}/validation | Download a JSON report with step and dataset summaries. |

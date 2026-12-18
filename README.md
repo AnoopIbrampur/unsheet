@@ -53,7 +53,21 @@ Open **Templates** to create a separate workflow from any saved definition. The 
 
 [Column repair](docs/screenshots/repair.png) · [Data lineage](docs/screenshots/lineage.png)
 
-## Standalone execution
+## Schedule a recurring run
+
+Save a workflow and bind its inputs. Open **Schedule this workflow**, choose an interval and select **Create schedule**. The workspace pins the saved version and the chosen file IDs. Replacing a file on your desktop does not update the uploaded copy. In **Schedules**, inspect the last result, run immediately, pause, resume or delete. Keep the local server running for automatic execution.
+
+## Export and run outside the workspace
+
+**Automation bundle** downloads a ZIP with a Python script, JSON definition, validation report, requirements, instructions and a DuckDB query for supported workflows. Source spreadsheets are excluded. Review the validation report before sharing because mismatch examples can contain cell values. See [SQL export](docs/SQL.md) for supported operations and input types.
+
+Run a downloaded JSON definition directly from this checkout with:
+
+```sh
+python3 -m unsheet run examples/workflows/sales.json --input examples/datasets/sales-sales.csv --output sales-summary.csv
+```
+
+### Standalone execution
 
 Download the script from the **Python** tab. With the sales example:
 
@@ -121,4 +135,4 @@ The optional SDK contract tests run when `requirements-openai.txt` is installed 
 
 Unsheet is a single-user local MVP. Keep the server on your machine. See [security](SECURITY.md) for limits, data handling, and reporting, and [known limitations](docs/KNOWN_LIMITATIONS.md) for feature boundaries.
 
-The next product milestone is repeatable recording-to-workflow evaluation across spreadsheet tools and real-world task variations, followed by schema repair and reusable scheduling. See [handoff](docs/HANDOFF.md) for the demo and recommended sprint.
+The next product milestone is repeatable recording-to-workflow evaluation across spreadsheet tools and real-world task variations, followed by recurring inputs from approved data sources. See [handoff](docs/HANDOFF.md) for the demo and recommended sprint.

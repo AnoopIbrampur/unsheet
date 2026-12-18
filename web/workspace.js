@@ -1,3 +1,5 @@
+import {hasSavedVersion, scheduleForm, scheduleList} from './schedules.js';
+import {editStep, readStep, summarizeStep} from './step-editor.js';
 import {sampleFrames} from './frames.js';
 import {lineage} from './lineage.js';
 import {compareVersion} from './versions.js';
@@ -7,6 +9,7 @@ import {icon, esc, brand, number, label, date, table} from './ui.js';
 const routes = [
   ['overview','grid','Overview'], ['workflows','workflow','Workflows'],
   ['templates','layers','Templates'], ['history','clock','Execution history'],
+  ['schedules','calendar','Schedules'],
   ['files','file','Data files'], ['settings','shield','Settings'],
 ];
 const defaultSummary = {workflow_count:0,run_count:0,rows_processed:0,successful_runs:0,workflows:[],runs:[]};
@@ -28,7 +31,7 @@ async function api(path, options = {}) {
   if (response.status === 204) return null;
   const content = response.headers.get('content-type') || '';
   const result = content.includes('json') ? await response.json() : await response.text();
-  if (!response.ok) throw new Error(result?.error || result?.detail || `Request failed (${response.status}).`);
+  if (!response.ok) throw Object.assign(new Error(result?.error || result?.detail || `Request failed (${response.status}).`),{status:response.status});
   return result;
 }
 
@@ -55,15 +58,16 @@ function recordingDuration(file) {
 export function workspace(root) {
   const state = {
     screen:'overview', busy:false, message:'', error:'',
-    overview:defaultSummary, templates:[], workflows:[], history:[], files:[],
+    overview:defaultSummary, templates:[], workflows:[], history:[], files:[], schedules:[],
     provider:'', operations:{}, prompt:'', sources:{input:null}, expected:null, workflow:null, saved:null,
-    result:null, tab:'output', script:null, versions:null, tolerance:0, ordered:true, comparisonKeys:'',
-    demo:null, stepEditor:null, recording:null, recordingReview:null, recordingConsent:false,
+    result:null, tab:'output', script:null, sql:null, sqlError:'', scheduleInterval:1, scheduleUnit:'1440', scheduleFormOpen:false, versions:null, tolerance:0, ordered:true, comparisonKeys:'',
+    demo:null, stepEditor:null, stepDraft:null, recording:null, recordingReview:null, recordingConsent:false,
   };
   const pageTitle = {
     overview:'Overview', new:'Workflow builder', workflows:'Workflows', templates:'Templates',
-    history:'Execution history', files:'Data files', settings:'Settings', result:'Run details',
+    history:'Execution history', schedules:'Schedules', files:'Data files', settings:'Settings', result:'Run details',
   };
+  let pendingRoute=false;
   const current = () => location.hash.slice(1) || 'overview';
   const navigate = screen => {
     if (current() === screen) render();
@@ -76,7 +80,16 @@ export function workspace(root) {
     if (screen === 'templates' || screen === 'overview') state.templates = await api('/api/templates');
     if (screen === 'workflows' || screen === 'templates') state.workflows = await api('/api/workflows');
     if (screen === 'history') state.history = await api('/api/runs');
+    if (screen === 'schedules') state.schedules = await api('/api/schedules');
     if (screen === 'files' || screen === 'new') state.files = await api('/api/files');
+  }
+  async function routeFromHash() {
+    if (state.busy) { pendingRoute=true; return; }
+    return job(async()=>{
+      await load(current());
+      state.message='';
+      window.scrollTo({top:0});
+    },'Loading workspace…');
   }
   async function job(work, message='') {
     if (state.busy) return;
@@ -92,11 +105,13 @@ export function workspace(root) {
     } finally {
       state.busy = false;
       render();
+      if (state.error) root.querySelector('.notice.error')?.focus();
+      if (pendingRoute) { pendingRoute=false; await routeFromHash(); }
     }
   }
   function reset() {
     Object.assign(state,{prompt:'',sources:{input:null},expected:null,workflow:null,saved:null,result:null,
-      tab:'output',script:null,versions:null,tolerance:0,ordered:true,comparisonKeys:'',demo:null,stepEditor:null,recording:null,recordingReview:null,recordingConsent:false});
+      tab:'output',script:null,sql:null,sqlError:'',scheduleInterval:1,scheduleUnit:'1440',scheduleFormOpen:false,versions:null,tolerance:0,ordered:true,comparisonKeys:'',demo:null,stepEditor:null,stepDraft:null,recording:null,recordingReview:null,recordingConsent:false});
   }
   async function demo(id) {
     const loaded = await api(endpoint('demos', id),{method:'POST'});
@@ -130,8 +145,8 @@ export function workspace(root) {
   function overview() {
     const counts = [['Saved workflows','workflow',state.overview.workflow_count],['Executions','clock',state.overview.run_count],
       ['Rows processed','grid',state.overview.rows_processed],['Successful runs','check',state.overview.successful_runs]];
-    return `<div class="page-head"><div><span class="eyebrow">Local workspace</span><h1>Overview</h1><p>Build, validate, and reuse your spreadsheet workflows.</p></div>${button('new','New workflow','plus','primary')}</div>
-      <div class="metrics">${counts.map(([name,glyph,count])=>`<article class="card"><span>${esc(name)} ${icon(glyph,18)}</span><strong>${number(count)}</strong></article>`).join('')}</div>
+    return `<div class="page-head"><div><h1>Overview</h1><p>Build, validate, and reuse your spreadsheet workflows.</p></div></div>
+      <dl class="metrics">${counts.map(([name,glyph,count])=>`<div><dt>${esc(name)} ${icon(glyph,18)}</dt><dd>${number(count)}</dd></div>`).join('')}</dl>
       <section><div class="section-line"><h2>Start with an example</h2><a href="#templates" class="text-link">All templates ${icon('arrow',15)}</a></div>${templateCards(state.templates,true)}</section>
       <div class="split"><section class="card list-card"><div class="section-line"><h2>Recent workflows</h2><a href="#workflows">View all</a></div>${savedRows(state.overview.workflows || [])}</section>
       <section class="card list-card"><div class="section-line"><h2>Recent runs</h2><a href="#history">View all</a></div>${runRows(state.overview.runs || [])}</section></div>`;
@@ -152,15 +167,11 @@ export function workspace(root) {
       ${!file && state.files.length ? `<label class="field existing">Or use a workspace file<select data-existing="${safeRole}"><option value="">Select a file</option>${state.files.map(candidate=>`<option value="${esc(candidate.id)}">${esc(candidate.name)}${candidate.sheet?` · ${esc(candidate.sheet)}`:''}</option>`).join('')}</select></label>` : ''}
     </article>`;
   }
-  function operationGuide(step) {
-    const operation=state.operations[step.operation];
-    if (!operation) return '';
-    const fields=Object.entries(operation.fields);
-    return `<p class="fine">${esc(operation.description)}${fields.length ? `. Fields: ${fields.map(([name,field])=>esc(`${name}${field.required?' (required)':''}`)).join(', ')}.` : ''}</p>`;
-  }
   function workflowSteps() {
     if (!state.workflow) return '';
     const workflow = state.workflow;
+    const steps=state.stepDraft ? [...workflow.steps,state.stepDraft] : workflow.steps;
+    const columns=[...new Set(Object.values(state.sources).flatMap(file=>file?.profile?.columns?.map(column=>column.name) || []))];
     return `<section class="card work-panel" id="review">
       <div class="panel-head"><span class="step-index">3</span><div><h2>Review proposed steps</h2><p>Check the inputs and logic before running the workflow.</p></div></div>
       <label class="field">Workflow name<input id="workflow-name" value="${esc(workflow.name)}" maxlength="120"></label>
@@ -173,20 +184,22 @@ export function workspace(root) {
       </div>` : ''}
       ${workflow.expected_output_schema?.length ? `<p class="fine"><b>Expected output columns</b> ${esc(workflow.expected_output_schema.join(', '))}</p>` : ''}
       ${workflow.validation_recommendations?.length ? `<p class="fine"><b>Suggested checks</b> ${esc(workflow.validation_recommendations.join(' '))}</p>` : ''}
-      <ol class="step-list">${workflow.steps.map((step,index)=>`<li><div class="step-line"><span class="step-index">${index+1}</span><div><b>${esc(label(step.operation))}</b>
-        <small>${esc(step.description || Object.entries(step).filter(([key,val])=>!['operation','id','description'].includes(key) && ['string','number'].includes(typeof val)).slice(0,4).map(([,v])=>v).join(' · '))}</small></div>
+      <ol class="step-list">${steps.map((step,index)=>`<li><div class="step-line"><span class="step-index">${index+1}</span><div><b>${esc(state.operations[step.operation]?.description || label(step.operation))}</b>
+        <small>${esc(summarizeStep(step) || step.description || '')}</small></div>
         ${button('edit-step',state.stepEditor===index?'Close':'Edit','code','plain',`data-index="${index}"`)}
-        ${button('move-step','↑',null,'plain',`data-index="${index}" aria-label="Move step ${index+1} up" ${index===0?'disabled':''}`)}
+        ${button('move-step','↑',null,'plain',`data-index="${index}" aria-label="Move step ${index+1} up" ${index===0 || index===workflow.steps.length?'disabled':''}`)}
         ${button('delete-step','', 'trash','plain',`data-index="${index}" aria-label="Remove step ${index+1}"`)}</div>
-        ${state.stepEditor===index ? `<div class="step-edit"><label class="field">Step configuration (JSON)<textarea id="step-json" rows="8" spellcheck="false">${esc(JSON.stringify(step,null,2))}</textarea></label>
-        ${operationGuide(step)}
-        ${button('apply-step','Apply edit','check','light',`data-index="${index}"`)}</div>`:''}
+        ${state.stepEditor===index ? editStep(step,state.operations[step.operation],columns,index,{
+          apply:button('apply-step','Apply edit','check','primary',`data-index="${index}"`),
+          json:button('apply-json','Apply JSON', 'code','light',`data-index="${index}"`),
+        }):''}
       </li>`).join('')}</ol>
       <div class="action-row"><label class="field step-option"><select id="operation-choice" aria-label="Operation to add">
         ${Object.keys(state.operations).map(operation=>`<option value="${esc(operation)}">${esc(label(operation))}</option>`).join('')}
       </select></label>${button('add-step','Add step','plus','light')}${button('save',state.saved?'Save new version':'Save workflow','workflow','light')}
         ${state.saved ? button('versions','Version history','clock','plain') : ''}
         ${button('run','Run workflow','arrow','primary',workflow.steps.length?'':'disabled')}</div>
+      ${scheduleForm(state,button)}
       ${state.versions ? `<div class="record-list static" aria-label="Workflow versions">${state.versions.map(version=>`<div>
         <span class="list-icon">${icon('clock',16)}</span><span><b>Version ${number(version.version)}</b><small>${date(version.created_at)}</small></span>
         ${button('use-version','Open as draft','workflow','plain',`data-id="${version.version}"`)}</div>
@@ -216,10 +229,14 @@ export function workspace(root) {
   function builder() {
     const roles = [...new Set([...Object.keys(state.sources),...(state.workflow?.inputs || []).map(spec=>spec.id)])];
     if (!roles.length) roles.push('input');
-    return `<div class="page-head"><div><span class="eyebrow">Build a workflow</span><h1>${esc(state.saved?.name || state.demo?.name || 'New workflow')}</h1><p>Start with your data, describe the job, and review the result.</p></div>
+    return `<div class="page-head"><div><h1>${esc(state.saved?.name || state.demo?.name || 'New workflow')}</h1><p>Start with your data, describe the job, and review the result.</p></div>
       <a class="button light" href="#templates">${icon('layers',16)} Start with a template</a></div>
+      <nav class="builder-stages" aria-label="Workflow stages">
+        ${[['sources','Inputs',true],['instructions','Instructions',true],['review','Review',Boolean(state.workflow)],['results','Results',Boolean(state.result)]]
+          .map(([id,name,enabled],index)=>`<button type="button" data-action="jump" data-id="${id}" ${enabled?'':'disabled'}><span>${index+1}</span>${name}</button>`).join('')}
+      </nav>
       <div class="workbench">
-      <section class="card work-panel"><div class="panel-head"><span class="step-index">1</span><div><h2>Add input files</h2><p>Use the same role name when rerunning with a new file.</p></div></div>
+      <section class="card work-panel" id="sources"><div class="panel-head"><span class="step-index">1</span><div><h2>Add input files</h2><p>Use the same role name when rerunning with a new file.</p></div></div>
         <div class="source-list">${roles.map(role=>sourceCard(role,state.sources[role])).join('')}</div>
         <div class="action-row">${button('add-source','Add input','plus','plain')}</div>
         <details class="expected-panel" ${state.expected?'open':''}><summary>Compare against expected output</summary>
@@ -229,7 +246,7 @@ export function workspace(root) {
           <label><input id="ordered" type="checkbox" ${state.ordered?'checked':''}> Require matching row order</label></div>
           <p class="fine">Tolerance is the allowed numeric difference. Enter comma-separated key columns to align rows by value.</p></details>
       </section>
-      <section class="card work-panel"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
+      <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
         ${state.localVision && !state.recording ? button('example-video','Try a local video example','video','light') : ''}
         ${recordingPanel()}
@@ -270,13 +287,15 @@ export function workspace(root) {
     const run = state.result;
     const id = run.id;
     const validation = run.validation;
-    const tabs = [['output','Output'],['input','Input'],['validation','Validation'],['steps','Step results'],['python','Python']];
+    const tabs = [['output','Output'],['input','Input'],['validation','Validation'],['steps','Step results'],['python','Python'],['sql','SQL']];
     let body = '';
     if (state.tab === 'output') body = run.error ? `<div class="notice error" role="alert">${esc(run.error)}</div>` : table(run.output,{index:true,name:'Workflow output'});
     if (state.tab === 'input') body = table(run.input_preview,{index:true,name:'Original data'});
     if (state.tab === 'steps') body = lineage(run);
     if (state.tab === 'validation') body = validationView(run);
     if (state.tab === 'python') body = state.script ? `<pre class="code-block"><code>${esc(state.script)}</code></pre>` : '<p class="subtle">Loading exported Python…</p>';
+    if (state.tab === 'sql') body = state.sql ? `<pre class="code-block"><code>${esc(state.sql)}</code></pre>`
+      : state.sqlError ? `<p class="callout">${esc(state.sqlError)}</p>` : '<p class="subtle">Checking SQL compatibility…</p>';
     return `<section class="card work-panel" id="results">
       <div class="panel-head"><span class="step-index">${icon('check',17)}</span><div><h2>Execution results</h2><p>${run.input_rows == null ? `${number(run.rows_processed)} rows processed` : `${number(run.input_rows)} input rows · ${number(run.output_rows)} output rows`} · ${esc(label(run.status || 'Executed'))}</p></div>
         ${validation ? `<span class="pill ${validation.matched?'green':'amber'}">${validation.matched?'Verified against expected':'Differences found'}</span>` : ''}</div>
@@ -285,6 +304,8 @@ export function workspace(root) {
       <div class="result-body">${body}</div>
       <div class="action-row">${run.output ? `<a class="button primary" href="${endpoint('runs',id,'/download')}" download>${icon('download',16)} Download CSV</a>` : ''}
       <a class="button light" href="${endpoint('runs',id,'/python')}" download>${icon('code',16)} Export Python</a>
+      ${state.sql ? `<a class="button light" href="${endpoint('runs',id,'/sql')}" download>${icon('terminal',16)} Export SQL</a>` : ''}
+      ${run.output ? `<a class="button light" href="${endpoint('runs',id,'/bundle')}" download>${icon('download',16)} Automation bundle</a>` : ''}
       <a class="button light" href="${endpoint('runs',id,'/json')}" download>${icon('workflow',16)} Workflow JSON</a>
       <a class="button light" href="${endpoint('runs',id,'/validation')}" download>${icon('shield',16)} Validation report</a>
       ${state.screen === 'new' && !state.saved ? button('save','Save workflow','workflow','light') : ''}</div>
@@ -307,6 +328,8 @@ export function workspace(root) {
         templateCards(state.templates) + (state.workflows.length ? `<section class="card work-panel">
           <h2>Use a saved workflow as a template</h2><p>Select a workflow to create an independent copy with fresh inputs.</p>
           ${savedRows(state.workflows,true)}</section>` : '');
+      case 'schedules': return heading('Schedules','Manage recurring runs of saved workflows.',button('refresh-schedules','Refresh','refresh','light'))+
+        '<p class="schedule-note">Schedules run while Unsheet is open and reuse the files selected at creation.</p>'+scheduleList(state.schedules,button,empty);
       case 'history': return heading('Execution history','Inspect past runs, validation reports, and exports.')+`<section class="card">${runRows(state.history)}</section>`;
       case 'files': return heading('Data files','Review and manage spreadsheets stored in this workspace.',button('new','Add files to a workflow','upload','primary'))+`<section class="card">${fileRows()}</section>`;
       case 'settings': return heading('Settings','Review how this Unsheet instance processes and stores data.')+`<section class="card work-panel"><h2>Workflow provider</h2><p><span class="pill green">${esc(label(state.provider || 'Local generator'))}</span></p><p>The local provider works without an API key. A configured OpenAI provider receives instructions and column metadata for workflow generation.</p><h2>Local storage</h2><p>This single-user workspace runs on this computer. Use <a class="text-link" href="#files">Data files</a> to remove uploaded files.</p></section>`;
@@ -322,15 +345,15 @@ export function workspace(root) {
     const selection = focus?.tagName === 'TEXTAREA' || focus?.type === 'text' ? [focus.selectionStart,focus.selectionEnd] : null;
     root.className = 'workspace';
     root.innerHTML = `<aside class="sidebar">${brand()}
-        <div class="workspace-label"><span class="workspace-avatar">${icon('layers',17)}</span><span><b>My workspace</b><small>Local project</small></span></div>
+
         ${button('new','New workflow','plus','primary side-create')}
         <nav aria-label="Workspace navigation">${routes.map(([page,glyph,title])=>`<a href="#${page}" ${state.screen===page?'aria-current="page"':''}>${icon(glyph,18)}<span>${title}</span></a>`).join('')}</nav>
         <div class="sidebar-footer"><span class="status-dot"></span> Local workspace</div>
       </aside>
       <div class="workspace-main">
-        <header class="work-header"><span>Workspace ${icon('chevron',13)} <b>${pageTitle[state.screen]}</b></span><a href="/" class="text-link">Home ${icon('diagonal',14)}</a></header>
+        <header class="work-header"><span>Workspace ${icon('chevron',13)} <b>${pageTitle[state.screen]}</b></span><a href="/" class="text-link">Product home ${icon('diagonal',14)}</a></header>
         <main id="main" tabindex="-1" class="work-content" aria-busy="${state.busy}">
-          ${state.error ? `<div class="notice error" role="alert">${esc(state.error)}</div>`:''}
+          ${state.error ? `<div class="notice error" tabindex="-1" role="alert">${esc(state.error)}</div>`:''}
           ${state.message ? `<div class="notice ${state.busy?'busy':'ok'}" role="status">${state.busy?'<span class="spinner"></span>':icon('check',16)}${esc(state.message)}</div>`:''}
           ${screenView()}
         </main>
@@ -360,7 +383,14 @@ export function workspace(root) {
     if (!Object.keys(inputs).length) throw new Error('Add a spreadsheet first.');
     return inputs;
   };
-  const showPanel = id => requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView({block:'start',behavior:'smooth'}));
+  const showPanel = id => requestAnimationFrame(()=>{
+    const panel=document.getElementById(id);
+    const target=panel?.querySelector('h2');
+    target?.setAttribute('tabindex','-1');
+    target?.focus({preventScroll:true});
+    const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    panel?.scrollIntoView({block:'start',behavior:reduce?'instant':'smooth'});
+  });
   async function upload(role,file,sheet='') {
     if (!file) return;
     await job(async()=>{
@@ -376,6 +406,38 @@ export function workspace(root) {
     const {action:name,id,role,index,tab} = control.dataset;
     const n = Number(index);
     if (state.busy) return;
+    if (name==='jump') { showPanel(id); return; }
+    if (name==='create-schedule') return job(async()=>{
+      if (!hasSavedVersion(state.saved,state.workflow)) throw new Error('Save this workflow version before scheduling it.');
+      const files=requireFiles();
+      const roles=state.saved.workflow.inputs.map(input=>input.id);
+      if (roles.some(role=>!files[role])) throw new Error('Select each scheduled input file.');
+      const intervalMinutes=Number(state.scheduleInterval)*Number(state.scheduleUnit);
+      if (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>525600) throw new Error('Choose a whole interval from one minute to one year.');
+      await api('/api/schedules',{method:'POST',json:{workflow_id:state.saved.id,version:state.saved.version,
+        inputs:Object.fromEntries(roles.map(role=>[role,files[role]])),interval_minutes:intervalMinutes,
+        expected_id:state.expected?.id,ordered:state.ordered,tolerance:state.tolerance,
+        keys:state.comparisonKeys.split(',').map(key=>key.trim()).filter(Boolean)}});
+      await load('schedules');
+      history.replaceState(null,'','/app#schedules');
+      state.message='Schedule created.';
+      window.scrollTo({top:0});
+    },'Creating schedule…');
+    if (name==='refresh-schedules') return job(async()=>{
+      state.schedules=await api('/api/schedules');
+      state.message='';
+    },'Refreshing schedules…');
+    if (['schedule-run','schedule-toggle','schedule-delete'].includes(name)) {
+      const schedule=state.schedules.find(item=>item.id===id);
+      if (!schedule || (name==='schedule-delete' && !window.confirm(`Delete the schedule for ${schedule.name}?`))) return;
+      return job(async()=>{
+        if (name==='schedule-run') await api(endpoint('schedules',id,'/run'),{method:'POST'});
+        if (name==='schedule-toggle') await api(endpoint('schedules',id),{method:'PATCH',json:{enabled:!schedule.enabled}});
+        if (name==='schedule-delete') await api(endpoint('schedules',id),{method:'DELETE'});
+        state.schedules=await api('/api/schedules');
+        state.message=name==='schedule-run'?'Scheduled run finished.':name==='schedule-delete'?'Schedule deleted.':schedule.enabled?'Schedule paused.':'Schedule resumed.';
+      },'Updating schedule…');
+    }
     if (name==='new') {
       reset();
       state.screen='new';
@@ -401,6 +463,8 @@ export function workspace(root) {
       state.result=await api(endpoint('runs',id));
       state.tab='output';
       state.script=null;
+      state.sql=null;
+      state.sqlError='';
       state.screen='result';
       history.replaceState(null,'','/app#result');
       state.message='';
@@ -484,6 +548,7 @@ export function workspace(root) {
       state.saved=null;
       state.result=null;
       state.stepEditor=null;
+      state.stepDraft=null;
       render();
       showPanel('review');
       return;
@@ -504,6 +569,7 @@ export function workspace(root) {
       state.saved=null;
       state.result=null;
       state.stepEditor=null;
+      state.stepDraft=null;
       state.message='Inferred steps reproduce the example. Review the logic before reusing it.';
       showPanel('review');
     },'Comparing spreadsheets…');
@@ -515,6 +581,7 @@ export function workspace(root) {
       state.saved=null;
       state.result=null;
       state.stepEditor=null;
+      state.stepDraft=null;
       state.provider=response.provider || state.provider;
       state.message='Workflow drafted. Review each step before running it.';
       showPanel('review');
@@ -540,12 +607,15 @@ export function workspace(root) {
         keys:state.comparisonKeys.split(',').map(key=>key.trim()).filter(Boolean)}});
       state.tab='output';
       state.script=null;
+      state.sql=null;
+      state.sqlError='';
       state.message='Run finished.';
       showPanel('results');
     },'Executing workflow…');
     if (name==='save') return job(async()=>{
       const saved=state.saved;
       state.saved=await api(saved?endpoint('workflows',saved.id):'/api/workflows',{method:saved?'PATCH':'POST',json:{workflow:state.workflow}});
+      state.workflow=structuredClone(state.saved.workflow);
       state.versions=null;
       state.message=`Saved version ${state.saved.version}.`;
     },'Saving workflow…');
@@ -556,7 +626,10 @@ export function workspace(root) {
       state.sources=Object.fromEntries(state.workflow.inputs.map(input=>[input.id,state.sources[input.id] || null]));
       state.result=null;
       state.script=null;
+      state.sql=null;
+      state.sqlError='';
       state.stepEditor=null;
+      state.stepDraft=null;
       state.message=`Version ${version.version} opened as a draft.`;
       render();
       showPanel('review');
@@ -568,6 +641,14 @@ export function workspace(root) {
     },'Loading versions…');
     if (name==='tab') {
       state.tab=tab;
+      if (tab==='sql' && !state.sql && !state.sqlError) return job(async()=>{
+        try { state.sql=await api(endpoint('runs',state.result.id,'/sql')); }
+        catch (error) {
+          if (error.status!==422) throw error;
+          state.sqlError=error.message;
+        }
+        state.message='';
+      },'Checking SQL compatibility…');
       if (tab==='python' && !state.script) return job(async()=>{
         state.script=await api(endpoint('runs',state.result.id,'/python'));
         state.message='';
@@ -577,21 +658,26 @@ export function workspace(root) {
     }
     if (name==='edit-step') {
       state.stepEditor=state.stepEditor===n ? null : n;
+      state.stepDraft=null;
     } else if (name==='add-step') {
       const selectedOperation=root.querySelector('#operation-choice')?.value || 'drop_duplicates';
       const fields=state.operations[selectedOperation]?.fields || {};
       const draft=Object.fromEntries(Object.entries(fields).filter(([,field])=>field.required).map(([name])=>[name,null]));
-      state.workflow.steps.push({operation:selectedOperation,...draft});
-      state.stepEditor=state.workflow.steps.length-1;
-      state.result=null;
-    } else if (name==='apply-step') {
+      state.stepDraft={operation:selectedOperation,...draft};
+      state.stepEditor=state.workflow.steps.length;
+    } else if (name==='apply-step' || name==='apply-json') {
       try {
-        const step=JSON.parse(root.querySelector('#step-json').value);
+        const original=state.workflow.steps[n] || state.stepDraft;
+        const definition=state.operations[original.operation];
+        const step=name==='apply-json' || !definition
+          ? JSON.parse(root.querySelector('#step-json').value)
+          : readStep(root.querySelector('.step-edit'),original,definition);
         if (!step || typeof step!=='object' || Array.isArray(step) || typeof step.operation!=='string') {
           throw new Error('A step needs a JSON object with an operation.');
         }
         state.workflow.steps[n]=step;
         state.stepEditor=null;
+        state.stepDraft=null;
         state.result=null;
         state.error='';
       } catch(error) {
@@ -605,13 +691,17 @@ export function workspace(root) {
         return;
       }
     } else if (name==='delete-step') {
-      state.workflow.steps.splice(n,1);
+      if (n<state.workflow.steps.length) {
+        state.workflow.steps.splice(n,1);
+        state.result=null;
+      }
       state.stepEditor=null;
-      state.result=null;
+      state.stepDraft=null;
     } else if (name==='move-step' && n>0) {
       const steps=state.workflow.steps;
       [steps[n-1],steps[n]]=[steps[n],steps[n-1]];
       state.stepEditor=null;
+      state.stepDraft=null;
       state.result=null;
     }
     render();
@@ -624,6 +714,8 @@ export function workspace(root) {
     const input=event.target;
     if (input.id==='instruction') state.prompt=input.value;
     if (input.id==='workflow-name' && state.workflow) state.workflow.name=input.value;
+    if (input.id==='schedule-interval') state.scheduleInterval=input.value;
+    if (input.id==='schedule-unit') state.scheduleUnit=input.value;
     if (input.id==='tolerance') state.tolerance=input.valueAsNumber || 0;
     if (input.id==='comparison-keys') state.comparisonKeys=input.value;
     if (input.id==='ordered') state.ordered=input.checked;
@@ -676,11 +768,11 @@ export function workspace(root) {
       upload(drop.dataset.drop,event.dataTransfer.files[0]);
     }
   });
-  window.addEventListener('hashchange',()=>job(async()=>{
-    await load(current());
-    state.message='';
-    window.scrollTo({top:0});
-  },'Loading workspace…'));
+  root.addEventListener('toggle',event=>{
+    const panel=event.target;
+    if (panel.isConnected && panel.classList?.contains('schedule-form')) state.scheduleFormOpen=panel.open;
+  },true);
+  window.addEventListener('hashchange',routeFromHash);
   render();
   const wantedDemo = new URLSearchParams(location.search).get('demo');
   job(async()=>{
