@@ -1,3 +1,4 @@
+import {sampleFrames} from './frames.js';
 import {lineage} from './lineage.js';
 import {compareVersion} from './versions.js';
 import {applyMapping, repairPanel} from './repair.js';
@@ -201,7 +202,7 @@ export function workspace(root) {
         ${button('delete-recording','Remove','close','plain')}</div>
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
         ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording, instructions, and input column metadata to OpenAI</label>`:''}
-        <div class="action-row">${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
+        <div class="action-row">${state.localVision ? button('local-review','Read frames locally','video','primary') : ''}${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
         ${review ? `<div class="callout"><b>${esc(label(review.status))}</b><p>${esc(review.message)}</p>
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
           ${review.observations?.length?`<div class="record-list static">${review.observations.map(item=>`<div>
@@ -230,6 +231,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
+        ${state.localVision && !state.recording ? button('example-video','Try a local video example','video','light') : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -349,6 +351,7 @@ export function workspace(root) {
   const setSource = (role, file) => {
     if (role === '__expected') state.expected = file;
     else state.sources = {...state.sources,[role]:file};
+    if (role !== '__expected') state.recordingReview=null;
     if (state.screen === 'new') state.result = null;
   };
   const selected = () => Object.fromEntries(Object.entries(state.sources).filter(([,file])=>file?.id).map(([role,file])=>[role,file.id]));
@@ -434,6 +437,29 @@ export function workspace(root) {
         state.message='File deleted.';
       },'Deleting file…');
     }
+    if (name==='example-video') {
+      if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
+        if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
+      }
+      return job(async()=>{
+        const sample=await api('/api/recordings/example',{method:'POST'});
+        reset();
+        state.sources={input:sample.source};
+        state.expected=sample.expected;
+        state.recording=sample.recording;
+        state.message='Example ready. Select Read frames locally to propose steps.';
+        showPanel('recording-panel');
+      },'Loading example…');
+    }
+    if (name==='local-review') return job(async()=>{
+      const inputs=requireFiles();
+      const frames=await sampleFrames(endpoint('recordings',state.recording.id,'/media'));
+      state.recordingReview=await api(endpoint('recordings',state.recording.id,'/local'),{
+        method:'POST',json:{inputs,frames},
+      });
+      state.message='Local review complete.';
+      showPanel('recording-panel');
+    },'Reading sampled frames with local Qwen…');
     if (name==='analyze-recording') return job(async()=>{
       const inputs=requireFiles();
       state.recordingReview=await api(endpoint('recordings',state.recording.id,'/analyze'),{
@@ -660,6 +686,7 @@ export function workspace(root) {
   job(async()=>{
     const [health,operations]=await Promise.all([api('/health'),api('/api/operations').catch(()=>({}))]);
     state.provider=health.provider;
+    state.localVision=(await api('/api/recordings/local').catch(()=>({}))).available;
     state.operations=operations;
     if (wantedDemo) await demo(wantedDemo);
     else {

@@ -39,6 +39,12 @@ The four [synthetic examples](examples/) cover sales reporting, customer reconci
 
 [Landing](docs/screenshots/landing.png) · [Workflow review](docs/screenshots/workflow-editor.png) · [Validation](docs/screenshots/validation.png) · [Mobile](docs/screenshots/mobile-builder.png)
 
+## Try local video analysis without an API key
+
+With Ollama running on 127.0.0.1:11434 and the local `qwen3.5:2b` vision model installed, open **New workflow → Try a local video example → Read frames locally**. Review the timestamp evidence, select **Review suggested workflow**, then **Run workflow**. The six-row sample should produce West 220, Northeast 220 and Midwest 114. The example uses the same recording path as a user upload.
+
+This experimental path sends up to eight JPEG frames through the local server to Ollama. It transcribes visible English operation titles and subtitles. Supported instructions are matched to a single sheet by the local parser. Review every proposal. Short actions, speech, and uncaptioned gestures can be missed. Written instructions are handled separately through **Generate workflow**. Run `npm test --prefix tests/browser -- --vision` with a supported Chrome installation for a live local check.
+
 ## Reusing a report when the export changes
 
 Open **Workflows** and select a saved workflow. If a fresh file has renamed columns, the editor suggests unambiguous matches based on spelling, spacing and capitalization. Choose the correct sources and select **Apply mapping to draft**. Run and check the result before saving a new version. **Version history** shows the differences from the latest saved definition and can reopen an earlier draft.

@@ -14,3 +14,5 @@
 - [ ] Evaluate live recording understanding once an API project and spending are authorized.
 - [x] Add reviewed column mappings, independent template copies, version comparisons and per-step lineage with measured timing.
 - [ ] Evaluate scheduling, SQL export, and hosted authentication in subsequent work.
+
+- [x] Verified actual local Qwen frame transcription, editable proposals, execution and reference parity in Chrome using the synthetic video.

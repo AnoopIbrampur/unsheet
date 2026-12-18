@@ -1,0 +1,7 @@
+transaction_id,status,region,revenue
+TX-001,Completed,West,148
+TX-002,Cancelled,Midwest,83
+TX-003,Completed,Northeast,220
+TX-001,Completed,West,148
+TX-004,Completed,West,72
+TX-005,Completed,Midwest,114

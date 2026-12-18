@@ -56,3 +56,5 @@ Omit `expected_id` to run without a reference file. `tolerance` is an absolute n
 ## Column mappings
 
 An input may contain `"column_mapping": {"transaction_id": "Transaction ID"}`. Keys are required workflow columns and values are actual source headers. Sources must be distinct. A file containing both the original and replacement header requires review. Execution applies the mapping before the first step for each input. The original sheet stays intact and the standalone script carries the same mapping.
+
+Local recording analysis uses `GET /api/recordings/local` for availability, `POST /api/recordings/example` for the synthetic data and video, and `POST /api/recordings/{id}/local` with one input binding and up to eight frames containing time in seconds and base64 JPEG image data.

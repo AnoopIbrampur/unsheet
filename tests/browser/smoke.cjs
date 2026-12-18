@@ -54,6 +54,17 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'New workflow'}).first().click();
   await page.getByRole('heading',{name:'Add input files'}).waitFor();
   await png(page,'file-upload');
+  if (process.argv.includes('--vision')) {
+    await page.getByRole('button',{name:'Try a local video example'}).click();
+    await page.getByRole('button',{name:'Read frames locally'}).click();
+    await page.getByText('Local review complete.').waitFor({timeout:150000});
+    await page.getByText(/proposed 3 steps/).waitFor();
+    await page.getByRole('button',{name:'Review suggested workflow'}).click();
+    await page.getByRole('button',{name:'Run workflow'}).click();
+    await page.getByText('Verified against expected').waitFor();
+    console.log('Real local vision matched expected output.');
+    return;
+  }
   await page.getByLabel('Upload input').setInputFiles({name:'tiny.csv',mimeType:'text/csv',buffer:Buffer.from('region,revenue\nWest,200\nEast,100\n')});
   await page.getByText('tiny.csv uploaded.').waitFor();
   await page.getByText('Preview dataset').click();

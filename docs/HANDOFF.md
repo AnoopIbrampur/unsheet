@@ -7,7 +7,7 @@
 3. Select **Run workflow**. Expect 5,945 input rows and five output regions. Open **Validation** and look for **Matches the expected output**.
 4. Download the CSV or the Python script, then save the workflow. Open **Workflows** and bind a different compatible spreadsheet to try a rerun.
 
-To try the recording path, upload [the synthetic MP4](media/sales-recording.mp4) under **Reference screen recording**. It shows a short, original spreadsheet walkthrough. The local provider offers playback and manual review. Automatic timestamped proposals require the configured OpenAI adapter.
+To try the recording path, upload [the synthetic MP4](media/sales-recording.mp4) under **Reference screen recording**. It shows a short, original spreadsheet walkthrough. The local provider offers playback and manual review. For local timestamped proposals, follow the Qwen example in the README.
 
 ## What shipped
 

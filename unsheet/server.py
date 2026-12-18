@@ -12,7 +12,7 @@ import re
 import socket
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import demos, engine, intake
+from . import demos, engine, intake, local_vision
 from .inference import infer_workflow
 from .openapi import describe
 from .providers import configured_provider
@@ -404,12 +404,24 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(b"", content_type, 416, headers=headers)
 
     def _recordings(self, path, query):
+        if self.command == "GET" and path == "/api/recordings/local":
+            return self._json({"available": local_vision.available()})
+        if self.command == "POST" and path == "/api/recordings/example":
+            root = WEB.parent
+            entries = []
+            for folder in ("datasets", "expected_outputs"):
+                table = intake.parse((root / "examples" / folder / "recording.csv").read_bytes(), "recording.csv")
+                entries.append((f"recording-{folder}.csv", table, _descriptor(table), "recording:" + folder))
+            source, expected = self.store.add_demo_files(entries)
+            data = (root / "docs/media/sales-recording.mp4").read_bytes()
+            recording = self.store.add_recording(inspect_recording("sales-recording.mp4", data), data)
+            return self._json({"source": source, "expected": expected, "recording": recording}, 201)
         if self.command == "POST" and path == "/api/recordings":
             name = _filename(query.get("name", [""])[0])
             data = self._read(MAX_RECORDING)
             metadata = inspect_recording(name, data, query.get("duration", [None])[0])
             return self._json(self.store.add_recording(metadata, data), 201)
-        if match := re.fullmatch(r"/api/recordings/([a-f0-9]{32})(?:/(analyze|media))?", path):
+        if match := re.fullmatch(r"/api/recordings/([a-f0-9]{32})(?:/(analyze|media|local))?", path):
             recording_id, action = match.groups()
             if self.command == "DELETE" and not action:
                 self.store.delete_recording(recording_id)
@@ -419,6 +431,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(metadata)
             if self.command == "GET" and action == "media":
                 return self._media(data, metadata["content_type"])
+            if self.command == "POST" and action == "local":
+                payload = json.loads(self._read(7_000_000))
+                if not isinstance(payload, dict):
+                    raise RequestError("Expected frame data.")
+                tables = self.store.tables(_bindings(payload.get("inputs")))
+                return self._json(local_vision.review(metadata, tables, payload.get("frames")))
             if self.command == "POST" and action == "analyze":
                 body = self._body()
                 tables = self.store.tables(_bindings(body.get("inputs")))

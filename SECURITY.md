@@ -7,3 +7,5 @@ Uploaded spreadsheets and recordings stay in the local SQLite database unless th
 The intake pipeline bounds upload and table size, rejects unsupported formats, and reads cached Excel formula results without evaluating workbook code. The workflow engine validates operation parameters and evaluates only allowed arithmetic. CSV export prefixes formula-like text with an apostrophe. Run artifacts can retain data derived from a deleted source. Deletion through the app does not guarantee physical erasure from database pages or backups.
 
 Report suspected vulnerabilities privately through the repository owner's contact channel. Include affected version and observable impact using synthetic data. Keep credentials and customer files out of reports.
+
+Choosing **Read frames locally** sends sampled stills to Ollama on loopback. These images can include any visible information in the uploaded video.
