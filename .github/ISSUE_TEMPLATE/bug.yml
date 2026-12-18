@@ -1,0 +1,19 @@
+name: Workflow or application bug
+description: Report an issue using synthetic data
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps with synthetic data
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit, Python version, and browser

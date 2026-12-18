@@ -1,0 +1,110 @@
+# Unsheet
+
+**Record it once. Automate it forever.**
+
+Unsheet turns recurring spreadsheet work into workflows you can inspect, validate, and rerun. Load a CSV or Excel workbook, describe the result, and review the proposed steps. Compare the run against a reference file, then download the result and a standalone Python script.
+
+[![CI](https://github.com/AnoopIbrampur/unsheet/actions/workflows/ci.yml/badge.svg)](https://github.com/AnoopIbrampur/unsheet/actions/workflows/ci.yml)
+
+![Unsheet dashboard with a blank local workspace and four synthetic templates](docs/screenshots/dashboard.png)
+
+## Quick start
+
+Requires Python 3.11 or newer and a browser. The local experience uses Python's standard library and SQLite.
+
+```sh
+python3 -m unsheet.server
+```
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Select **Try the interactive demo** and open **Weekly sales reporting**. Generate the workflow, review the eight steps, then run it. The five output rows are checked against an independently calculated reference. Open **Validation** or **Python** to inspect the report and reusable script.
+
+Try a custom CSV using instructions like:
+
+> Remove duplicates by order_id, trim region, fill missing region with Unknown, and sum amount by region.
+
+The local generator supports named-column instructions with explicit operations. It returns actionable errors for instructions it cannot interpret. Use a template to see a multi-input workflow or edit a step before running.
+
+## Core capabilities
+
+- **Data intake.** CSV and XLSX, worksheet selection, inferred schema, nulls, duplicates, and a bounded preview.
+- **Workflow review.** Exact source-to-result comparison can propose column selection, renaming, and deduplication. Editable ordered steps, 25 deterministic operations, explicit assumptions, and saved definition versions.
+- **Execution.** Multi-input joins and reconciliation, step-level row and null counts, CSV output, persisted runs, and reruns with new inputs.
+- **Validation.** Expected-output comparison supports numeric tolerance, ordered or unordered rows, and optional key matching.
+- **Python export.** Standalone standard-library scripts for single-input and multi-input workflows.
+- **Recordings.** Local upload, playback, and manual review. A configured OpenAI adapter can propose timestamped observations and an editable workflow from an MP4 after explicit consent.
+
+The [synthetic walkthrough](docs/media/sales-recording.mp4) can be uploaded as a reference recording.
+
+The four [synthetic examples](examples/) cover sales reporting, customer reconciliation, outstanding invoices, and basketball scouting. Source files, stored definitions, and independently calculated expected outputs are included.
+
+[Landing](docs/screenshots/landing.png) · [Workflow review](docs/screenshots/workflow-editor.png) · [Validation](docs/screenshots/validation.png) · [Mobile](docs/screenshots/mobile-builder.png)
+
+## Standalone execution
+
+Download the script from the **Python** tab. With the sales example:
+
+```sh
+python3 unsheet-workflow.py --input examples/datasets/sales-sales.csv --output sales-summary.csv
+```
+
+For reconciliation, pass `--input transactions=path/to/orders.csv --input customers=path/to/customers.csv`. Use `--sheet INPUT_ID=SHEET_NAME` to select a worksheet in a multi-input workflow.
+
+## Configuration
+
+By default, Unsheet listens on loopback and creates `.unsheet/unsheet.sqlite3`. Use `--port 8766` or `--data-dir /path/to/private/workspace` for a separate workspace. SQLite stores uploaded data, workbook sources when needed for sheet selection, version snapshots, recordings, and run artifacts.
+
+The optional OpenAI mode sends instructions and column metadata for workflow generation. With recording consent, it sends the selected MP4 and column names to OpenAI for review. Use an API project with suitable access and budget.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-openai.txt
+export UNSHEET_PROVIDER=openai
+export UNSHEET_OPENAI_MODEL=gpt-6.3-astra
+# Set OPENAI_API_KEY securely in the shell before starting.
+python -m unsheet.server
+```
+
+See [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) and [Video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding). The adapters have been tested with a mock transport. Live model access and quality require verification with your API project.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser[Browser] --> API[Loopback HTTP API]
+  API --> Intake[Spreadsheet intake]
+  API --> Provider[Workflow proposal provider]
+  API --> Engine[Validated workflow engine]
+  API --> Store[(SQLite)]
+  Engine --> Export[CSV and standalone Python]
+  Engine --> Checks[Expected output comparison]
+```
+
+The workflow definition is JSON. The server interprets it through a fixed transformation registry. Calculated columns use a restricted arithmetic language. See the [architecture](docs/ARCHITECTURE.md) and [registry](unsheet/engine.py).
+
+## HTTP API
+
+```sh
+curl http://127.0.0.1:8765/health
+curl http://127.0.0.1:8765/api/templates
+curl -X POST -H 'Content-Type: application/octet-stream' \
+  --data-binary @examples/datasets/sales-sales.csv \
+  'http://127.0.0.1:8765/api/files?name=sales.csv'
+```
+
+See the [API reference](docs/API.md) for request bodies, workbook selection, validation, and exports.
+
+## Verify locally
+
+```sh
+make lint
+make test
+```
+
+The optional SDK contract tests run when `requirements-openai.txt` is installed and use an in-memory transport. See [contributing](CONTRIBUTING.md) for browser tests and reproducing screenshots.
+
+## Privacy and roadmap
+
+Unsheet is a single-user local MVP. Keep the server on your machine. See [security](SECURITY.md) for limits, data handling, and reporting, and [known limitations](docs/KNOWN_LIMITATIONS.md) for feature boundaries.
+
+The next product milestone is repeatable recording-to-workflow evaluation across spreadsheet tools and real-world task variations, followed by schema repair and reusable scheduling. See [handoff](docs/HANDOFF.md) for the demo and recommended sprint.

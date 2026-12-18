@@ -24,3 +24,9 @@ Ship a same-origin Python application on loopback with a local browser client, S
 - Rules-based generation must flag unsupported clauses and avoid silently changing their meaning.
 - Signed-in access to the Mac and GitHub is separate from local product verification.
 - External model calls require user configuration and explicit cost authorization for this session.
+
+## Execution updates
+
+- Retried GitHub access through approved network execution, confirmed the authenticated account, and created the private Unsheet repository at the founder's direction.
+- Used the OpenAI SDK only with a mocked transport. The default development workflow and synthetic demos ran without external model calls.
+- Used an approved local Chrome and loopback server for browser verification. The Docker daemon remained stopped.

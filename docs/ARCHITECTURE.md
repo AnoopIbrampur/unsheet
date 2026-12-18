@@ -1,0 +1,23 @@
+# Architecture
+
+## Request and data flow
+
+The browser loads static native modules from the same loopback origin as the API. `unsheet.server` bounds request reads and delegates to the intake, engine, provider, and SQLite store. The server accepts loopback hostnames and same-origin requests. Application persistence is confined to the configured data directory. The default uses a single SQLite database in WAL mode.
+
+An uploaded spreadsheet is normalized to a table of named columns and scalar values. Intake stores the full table and a bounded profile. XLSX sources are retained to support choosing another worksheet. File IDs and workflow IDs are server-assigned. The execution API resolves input bindings in a SQLite snapshot so a concurrent file change cannot mix different reads.
+
+A proposal is a JSON definition with declared inputs and an ordered list of operations. The generation endpoint creates a proposal without running it. The deterministic registry validates parameters, compiles restricted arithmetic, validates declared columns at run time, and produces output and reports. Joins and reshaping enforce output limits. Transport reports keep previews bounded. The full CSV is exported from the stored output.
+
+SQLite creates each workflow version and updates the current snapshot in one transaction. Re-saving an identical definition keeps its current version. Runs store a definition snapshot plus the output and validation report, so changing a workflow does not alter past results. Successful execution and matching an expected output are distinct run states. An expected-output mismatch yields a review state and preserves the output for inspection.
+
+## Providers and recordings
+
+The local provider handles explicit column operations and example instructions. The optional OpenAI text adapter uses a structured envelope, validates transformed parameters with the same registry, and passes schema metadata without rows. The video adapter adds validated timestamp ranges and observed evidence. It uploads an MP4 after consent, calls the documented Responses video tool, and attempts provider file deletion in a cleanup block. Local mode supports review and playback without generating observations.
+
+## Export
+
+The generated Python script includes the vetted parser and engine source alongside the selected workflow definition. It reads local inputs and atomically replaces the selected output path only after a successful run. The application does not execute its generated scripts.
+
+## Scaling boundary
+
+SQLite and in-process tables fit a loopback portfolio MVP. Production would need authenticated ownership, durable job queues, isolated resource budgets and retention, structured logs, migrations, and a separate blob store. Those changes should preserve the definition format and deterministic execution semantics.

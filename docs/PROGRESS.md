@@ -1,7 +1,15 @@
 # Progress
 
-- [x] Inspect host, toolchain, workspace and available GitHub access.
-- [x] Define architecture and acceptance criteria.
-- [ ] Implement, integrate, and verify the core user journey.
-- [ ] Record actual verification and handoff.
-- [ ] Verify the intended GitHub remote before pushing.
+- [x] Inspect the host, workspace, and GitHub connection.
+- [x] Write the implementation plan, architecture, and acceptance criteria.
+- [x] Build bounded CSV and XLSX intake, deterministic transformations, and synthetic reference outputs.
+- [x] Build the local workflow generator and verify all five example instructions from the brief.
+- [x] Build SQLite file storage, workflow versions, run history, and persisted exports.
+- [x] Build the responsive browser workspace and capture desktop and mobile screenshots.
+- [x] Run the sales workflow against its reference, reproduce its CSV with the exported Python script, restart the service, rerun with fresh data, and exercise an incompatible schema.
+- [x] Implement local recording playback and consent-driven OpenAI recording analysis. Verify the adapter contracts with mocked SDK traffic and produce an original synthetic walkthrough.
+- [x] Add exact example-output inference for projection, renaming, and deduplication.
+- [x] Create the private GitHub repository and establish main branch tracking.
+- [x] Prepare documentation, reproducible tests, and the handoff.
+- [ ] Evaluate live recording understanding once an API project and spending are authorized.
+- [ ] Apply workflow repair, scheduling, SQL export, and hosted authentication in subsequent work.
