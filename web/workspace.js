@@ -195,7 +195,7 @@ export function workspace(root) {
       ${recording ? `<div class="recording"><div class="source-head"><b>${esc(recording.name)}</b>
         ${button('delete-recording','Remove','close','plain')}</div>
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
-        ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording and input column metadata to OpenAI for analysis</label>`:''}
+        ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording, instructions, and input column metadata to OpenAI</label>`:''}
         <div class="action-row">${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
         ${review ? `<div class="callout"><b>${esc(label(review.status))}</b><p>${esc(review.message)}</p>
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
@@ -427,7 +427,7 @@ export function workspace(root) {
     if (name==='analyze-recording') return job(async()=>{
       const inputs=requireFiles();
       state.recordingReview=await api(endpoint('recordings',state.recording.id,'/analyze'),{
-        method:'POST',json:{inputs,send_to_openai:state.recordingConsent},
+        method:'POST',json:{inputs,send_to_openai:state.recordingConsent,instruction:state.prompt.trim()},
       });
       state.message='';
     },'Preparing the recording…');

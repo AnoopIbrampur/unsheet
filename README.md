@@ -53,7 +53,7 @@ For reconciliation, pass `--input transactions=path/to/orders.csv --input custom
 
 By default, Unsheet listens on loopback and creates `.unsheet/unsheet.sqlite3`. Use `--port 8766` or `--data-dir /path/to/private/workspace` for a separate workspace. SQLite stores uploaded data, workbook sources when needed for sheet selection, version snapshots, recordings, and run artifacts.
 
-The optional OpenAI mode sends instructions and column metadata for workflow generation. With recording consent, it sends the selected MP4 and column names to OpenAI for review. Use an API project with suitable access and budget.
+The optional OpenAI mode sends instructions and column metadata for workflow generation. With recording consent, it sends the selected MP4, instructions, and column names to OpenAI for review. Use an API project with suitable access and budget.
 
 ```sh
 python3 -m venv .venv

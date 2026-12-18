@@ -72,7 +72,7 @@ def _schemas():
         "Infer": _object({"inputs": bindings, "expected_id": identity}, ["inputs", "expected_id"]),
         "SavedRun": _object(run_properties, ["inputs"]),
         "Run": _object(run_properties | {"workflow": _reference("Workflow"), "workflow_id": identity}, ["inputs", "workflow"]),
-        "Analysis": _object({"inputs": bindings, "send_to_openai": {"type": "boolean"}}, ["inputs"]),
+        "Analysis": _object({"inputs": bindings, "send_to_openai": {"type": "boolean"}, "instruction": text}, ["inputs"]),
     }
 
 

@@ -27,7 +27,7 @@ Base URL is `http://127.0.0.1:8765`. JSON requests use `Content-Type: applicatio
 | GET /api/runs/{id}/validation | Download a JSON report with step and dataset summaries. |
 | POST /api/recordings?name=`FILE` | Upload an MP4, MOV, or WebM. An optional `duration` in seconds supplies browser metadata. |
 | GET /api/recordings/{id}/media | Stream a locally stored recording with byte range support. |
-| POST /api/recordings/{id}/analyze | Send `inputs` and explicit `send_to_openai` consent if applicable. Returns observations, ambiguities, and an optional proposal. |
+| POST /api/recordings/{id}/analyze | Send `inputs`, optional `instruction`, and explicit `send_to_openai` consent if applicable. Returns observations, ambiguities, and an optional proposal. |
 | DELETE /api/recordings/{id} | Remove an uploaded recording. |
 
 The machine-readable OpenAPI description is available at `GET /openapi.json`.

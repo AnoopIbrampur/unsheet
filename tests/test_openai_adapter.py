@@ -87,6 +87,7 @@ class OpenAIAdapterTests(unittest.TestCase):
                 return httpx2.Response(200, json={"id": "file_test", "object": "file", "deleted": True})
             body = json.loads(request.read())
             self.assertEqual(body["tools"], [{"type": "video_read", "execution": "server"}])
+            self.assertIn("Trim the region values.", json.dumps(body))
             self.assertNotIn("ROW_NOT_SENT", json.dumps(body))
             return self.response(fixture)
 
@@ -95,7 +96,9 @@ class OpenAIAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderError, "Confirm"):
             analyze_recording(provider, metadata, b"mocked video", TABLES, {})
         self.assertEqual(calls, [])
-        review = analyze_recording(provider, metadata, b"mocked video", TABLES, {"send_to_openai": True})
+        review = analyze_recording(provider, metadata, b"mocked video", TABLES, {
+            "send_to_openai": True, "instruction": "Trim the region values.",
+        })
         self.assertEqual(review["observations"][0]["timestamp_start"], 1.2)
         self.assertEqual(review["workflow"]["steps"][0]["operation"], "trim")
         self.assertEqual(calls, [("POST", "/v1/files"), ("POST", "/v1/responses"), ("DELETE", "/v1/files/file_test")])

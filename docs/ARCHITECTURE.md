@@ -12,7 +12,7 @@ SQLite creates each workflow version and updates the current snapshot in one tra
 
 ## Providers and recordings
 
-The local provider handles explicit column operations and example instructions. The optional OpenAI text adapter uses a structured envelope, validates transformed parameters with the same registry, and passes schema metadata without rows. The video adapter adds validated timestamp ranges and observed evidence. It uploads an MP4 after consent, calls the documented Responses video tool, and attempts provider file deletion in a cleanup block. Local mode supports review and playback without generating observations.
+The local provider handles explicit column operations and example instructions. The optional OpenAI text adapter uses a structured envelope, validates transformed parameters with the same registry, and passes schema metadata without rows. The video adapter adds validated timestamp ranges and observed evidence. It uploads an MP4 after consent, passes the written description and column names to the documented Responses video tool, and attempts provider file deletion in a cleanup block. Local mode supports review and playback without generating observations.
 
 ## Export
 
