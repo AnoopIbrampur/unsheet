@@ -226,7 +226,7 @@ export function workspace(root) {
       <section class="card work-panel"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
         ${recordingPanel()}
-        <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}</div>
+        <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
       ${workflowSteps()}
       ${state.result ? results() : ''}
@@ -460,6 +460,17 @@ export function workspace(root) {
       showPanel('review');
       return;
     }
+    if (name==='infer') return job(async()=>{
+      const inputs=requireFiles();
+      if (!state.expected) throw new Error('Add an expected output file.');
+      const response=await api('/api/workflows/infer',{method:'POST',json:{inputs,expected_id:state.expected.id}});
+      state.workflow=response.workflow;
+      state.saved=null;
+      state.result=null;
+      state.stepEditor=null;
+      state.message='Inferred steps reproduce the example. Review the logic before reusing it.';
+      showPanel('review');
+    },'Comparing spreadsheets…');
     if (name==='generate') return job(async()=>{
       const inputs=requireFiles();
       if (!state.prompt.trim()) throw new Error('Enter your workflow instructions.');

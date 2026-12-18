@@ -15,6 +15,7 @@ from unittest.mock import patch
 from unsheet import demos
 from unsheet.providers import LocalDemoWorkflowProvider, ProviderError
 from unsheet.server import make_server
+from test_intake import workbook
 
 
 @contextmanager
@@ -60,6 +61,10 @@ class ServerTests(unittest.TestCase):
             root = Path(directory)
             with serving(root) as call:
                 self.assertEqual(call("GET", "/health"), (200, {"status": "ok", "provider": "local"}))
+                status, schema = call("GET", "/openapi.json")
+                self.assertEqual(status, 200)
+                self.assertEqual(schema["openapi"], "3.1.0")
+                self.assertIn("post", schema["paths"]["/api/runs"])
                 status, demo = call("POST", "/api/demos/sales")
                 self.assertEqual(status, 201)
                 inputs = {role: file["id"] for role, file in demo["inputs"].items()}
@@ -148,6 +153,34 @@ class ServerTests(unittest.TestCase):
             })
             self.assertEqual(status, 422)
             self.assertIn("could not interpret", invalid["error"])
+
+    def test_selects_an_alternate_workbook_sheet(self):
+        header = '<row><c r="A1" t="inlineStr"><is><t>Amount</t></is></c></row>'
+        data = workbook(header + '<row><c r="A2"><v>25</v></c></row>',
+                        header + '<row><c r="A2"><v>40</v></c></row>')
+        with TemporaryDirectory() as directory, serving(directory) as call:
+            code, uploaded = call("POST", "/api/files?name=orders.xlsx", data)
+            self.assertEqual(code, 201, uploaded)
+            self.assertEqual(uploaded["sheet"], "Sales")
+            self.assertEqual(uploaded["sheets"], ["Sales", "West"])
+            code, alternate = call("POST", f"/api/files/{uploaded['id']}/sheet", {"sheet": "West"})
+            self.assertEqual(code, 201, alternate)
+            self.assertEqual(alternate["profile"]["preview"]["rows"], [[40]])
+            self.assertEqual(call("GET", f"/api/files/{uploaded['id']}")[1]["profile"]["preview"]["rows"], [[25]])
+
+    def test_infer_from_example_files(self):
+        with TemporaryDirectory() as directory, serving(directory) as call:
+            _, source = call("POST", "/api/files?name=source.csv", b"id,region\n1,West\n2,East\n")
+            _, expected = call("POST", "/api/files?name=expect.csv", b"Region Name\nWest\nEast\n")
+            bindings = {"a": source["id"]}
+            code, response = call("POST", "/api/workflows/infer", {"inputs": bindings, "expected_id": expected["id"]})
+            self.assertEqual(code, 200)
+            self.assertEqual(call("GET", "/api/runs"), (200, []))
+            code, run = call("POST", "/api/runs", {
+                "workflow": response["workflow"], "inputs": bindings, "expected_id": expected["id"],
+            })
+            self.assertEqual(code, 201)
+            self.assertEqual(run["status"], "verified")
 
     def test_origin_storage_and_recording_preparation(self):
         with TemporaryDirectory() as directory, serving(directory) as call:

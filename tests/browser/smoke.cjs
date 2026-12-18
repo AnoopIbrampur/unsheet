@@ -59,6 +59,14 @@ const assert = require('node:assert/strict');
   await page.getByText('Preview dataset').click();
   await page.getByRole('columnheader',{name:'region',exact:true}).waitFor();
   await png(page,'data-preview');
+  await page.getByText('Compare against expected output',{exact:true}).click();
+  await page.getByLabel('Upload __expected').setInputFiles({
+    name:'expected.csv',mimeType:'text/csv',buffer:Buffer.from('Area\nWest\nEast\n'),
+  });
+  await page.getByRole('button',{name:'Infer from file comparison'}).click();
+  await page.getByText('Inferred steps reproduce the example.',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Run workflow'}).click();
+  await page.getByText('Verified against expected').waitFor();
   await page.goto(base+'/app?demo=sales');
   await page.getByText('Reference screen recording',{exact:true}).click();
   await page.locator('#recording-file').setInputFiles(path.join(repo,'docs/media/sales-recording.mp4'));
@@ -93,6 +101,10 @@ const assert = require('node:assert/strict');
   const pyReady=page.waitForEvent('download');
   await page.getByRole('link',{name:'Export Python'}).click();
   assert((await pyReady).suggestedFilename().endsWith('.py'));
+  const jsonReady=page.waitForEvent('download');
+  await page.getByRole('link',{name:'Workflow JSON'}).click();
+  const definition=JSON.parse(await readFile(await (await jsonReady).path(),'utf8'));
+  assert.equal(definition.steps.length,8);
   await page.getByRole('button',{name:'Save workflow',exact:true}).first().click();
   await page.getByText('Saved version 1.',{exact:true}).waitFor();
   const workflowName=await page.getByLabel('Workflow name').inputValue();

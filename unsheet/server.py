@@ -13,6 +13,8 @@ import socket
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import demos, engine, intake
+from .inference import infer_workflow
+from .openapi import describe
 from .providers import configured_provider
 from .recordings import analyze_recording, inspect_recording
 from .store import Store, encode
@@ -234,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         method = self.command
         if method == "GET" and path == "/health":
             self._json({"status": "ok", "provider": self.provider.name})
+        elif method == "GET" and path == "/openapi.json":
+            self._json(describe())
         elif method == "GET" and (path in {"/", "/app", "/app/"} or path.startswith("/assets/")):
             self._asset(path)
         elif method == "GET" and path == "/api/dashboard":
@@ -298,6 +302,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _workflows(self, path):
         method = self.command
+        if path == "/api/workflows/infer" and method == "POST":
+            body = self._body()
+            bindings = _bindings(body.get("inputs"))
+            expected_id = body.get("expected_id")
+            if len(bindings) != 1 or not isinstance(expected_id, str) or not FILE_ID.fullmatch(expected_id):
+                raise RequestError("Choose one input file and one expected output file.")
+            role = next(iter(bindings))
+            tables = self.store.tables(bindings | {"#expected": expected_id})
+            return self._json({"workflow": infer_workflow(role, tables[role], tables["#expected"])})
         if path == "/api/workflows/generate" and method == "POST":
             body = self._body()
             instruction = body.get("instruction")
