@@ -362,7 +362,8 @@ def _failed_cast():
 
 
 @operation("parse_date", "Parse dates", column=COLUMN,
-           formats=Field(lambda v: _strings(v) and bool(v) and len(v) <= 12, "one to twelve formats", False))
+           formats=Field(lambda v: _strings(v) and bool(v) and len(v) <= 12, "one to twelve formats", False),
+           granularity=_choice("day", "month", required=False))
 def _parse_date(table, step, _context):
     formats = step.get("formats", ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y"])
 
@@ -372,7 +373,8 @@ def _parse_date(table, step, _context):
         if isinstance(cell, str):
             for date_format in formats:
                 try:
-                    return dt.datetime.strptime(cell.strip(), date_format).date().isoformat()
+                    parsed = dt.datetime.strptime(cell.strip(), date_format).date()
+                    return parsed.isoformat()[:7] if step.get("granularity") == "month" else parsed.isoformat()
                 except (ValueError, re.error):
                     continue
         raise WorkflowError(
@@ -549,14 +551,14 @@ def _group_by(table, step, _context):
 
 
 @operation("join", "Join datasets", right=Field(_string, "an input identifier"),
-           left_on=COLUMNS, right_on=COLUMNS, how=_choice("inner", "left", "right", "outer", "anti", required=False))
+           left_on=COLUMNS, right_on=COLUMNS, how=_choice("inner", "left", "right", "outer", "anti", "semi", required=False))
 def _join(table, step, context):
     right = context.inputs[step["right"]]
     left_keys = _indices(table, step["left_on"])
     right_keys = _indices(right, step["right_on"])
     skip = {r for l, r in zip(left_keys, right_keys) if table["columns"][l] == right["columns"][r]}
     how = step.get("how", "inner")
-    right_positions = [i for i in range(len(right["columns"])) if i not in skip] if how != "anti" else []
+    right_positions = [i for i in range(len(right["columns"])) if i not in skip] if how not in {"anti", "semi"} else []
     columns = table["columns"].copy()
     for index in right_positions:
         base = name = right["columns"][index]
@@ -588,7 +590,9 @@ def _join(table, step, context):
         hits = matches.get(key(row, left_keys), ())
         if hits:
             matched.update(hits)
-            if how != "anti":
+            if how == "semi":
+                add(row, [])
+            elif how != "anti":
                 for index in hits:
                     add(row, right["rows"][index])
         else:
@@ -740,10 +744,13 @@ def validate_workflow(definition: Any) -> Workflow:
         "assumptions": _notes(definition.get("assumptions", []), "assumptions"),
         "warnings": _notes(definition.get("warnings", []), "warnings"),
     }
-    # Preserve supported proposal metadata without treating it as executable configuration.
-    for field in ("validation_recommendations", "expected_output_schema"):
-        if field in definition:
-            result[field] = _notes(definition[field], field)
+    if "validation_recommendations" in definition:
+        result["validation_recommendations"] = _notes(definition["validation_recommendations"], "validation recommendations")
+    if "expected_output_schema" in definition:
+        expected_columns = definition["expected_output_schema"]
+        if not _strings(expected_columns):
+            raise WorkflowError("Expected output columns must be distinct column names.")
+        result["expected_output_schema"] = expected_columns.copy()
     return result
 
 
@@ -852,6 +859,9 @@ def execute(definition: Any, inputs: dict[str, Table]) -> dict[str, Any]:
         })
         warnings.extend(context.warnings)
         current_profile = after_profile
+    expected_columns = workflow.get("expected_output_schema")
+    if expected_columns and current["columns"] != expected_columns:
+        warnings.append("Output columns differ from the proposed output schema. Review column names and order.")
     return {
         "output": current, "steps": steps, "warnings": warnings,
         "status": "completed_with_warnings" if warnings else "executed",
