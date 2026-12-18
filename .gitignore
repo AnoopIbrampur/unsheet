@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv/
+.unsheet/
+__pycache__/
+*.py[cod]
+.coverage
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+node_modules/
+test-results/
