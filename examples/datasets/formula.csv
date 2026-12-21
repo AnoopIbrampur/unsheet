@@ -1,0 +1,5 @@
+Region,Units,Price,Status
+West,1,10,Open
+North,3,10,Open
+East,4,90,Closed
+West,3,10,Open

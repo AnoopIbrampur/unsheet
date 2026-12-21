@@ -420,13 +420,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"available": bool(models), "models": models})
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
+            example = query.get("example", ["recording"])[0]
+            if example not in ("recording", "formula"):
+                raise RequestError("Choose the sales or formula recording.")
+            video = "formula-recording.mp4" if example == "formula" else "sales-recording.mp4"
             entries = []
             for folder in ("datasets", "expected_outputs"):
-                table = intake.parse((root / "examples" / folder / "recording.csv").read_bytes(), "recording.csv")
-                entries.append((f"recording-{folder}.csv", table, _descriptor(table), "recording:" + folder))
+                table = intake.parse((root / "examples" / folder / f"{example}.csv").read_bytes(), f"{example}.csv")
+                entries.append((f"{example}-{folder}.csv", table, _descriptor(table), example + ":" + folder))
             source, expected = self.store.add_demo_files(entries)
-            data = (root / "docs/media/sales-recording.mp4").read_bytes()
-            recording = self.store.add_recording(inspect_recording("sales-recording.mp4", data), data)
+            data = (root / "docs/media" / video).read_bytes()
+            recording = self.store.add_recording(inspect_recording(video, data), data)
             return self._json({"source": source, "expected": expected, "recording": recording}, 201)
         if self.command == "POST" and path == "/api/recordings":
             name = _filename(query.get("name", [""])[0])

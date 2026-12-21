@@ -47,6 +47,8 @@ Watch the [44-second captioned walkthrough](docs/media/unsheet-tour.mp4) or open
 
 With Ollama running on 127.0.0.1:11434 and the local `qwen3.5:2b` vision model installed, open **New workflow → Try a local video example → Read frames locally**. Review the timestamp evidence, select **Review suggested workflow**, then **Run workflow**. The six-row sample should produce West 220, Northeast 220 and Midwest 114. The example uses the same recording path as a user upload.
 
+For a formula example, open [New workflow](http://127.0.0.1:8765/app#new), choose **Try a formula recording**, then **Read frames locally**. The clip shows four operations. Check that `=B2*C2` uses Units and Price. Review and run the draft. The expected regional totals are West 40 and North 30. Both examples include synthetic inputs and independent reference files.
+
 This experimental path sends up to eight JPEG frames through the local server to Ollama. It reads visible English operation titles, dialogs and same-row arithmetic. You can select 9B if installed, resample a paused frame or [correct the readings](docs/LOCAL_VISION.md) without a second model call. Supported instructions are matched to a single sheet by the local parser. Review every proposal. Short actions, speech, and uncaptioned gestures can be missed. Written instructions are handled separately through **Generate workflow**. Run `npm test --prefix tests/browser -- --vision` with a supported Chrome installation for a live local check.
 
 ## Reusing a report when the export changes

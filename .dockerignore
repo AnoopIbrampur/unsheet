@@ -7,3 +7,6 @@
 !examples/expected_outputs/recording.csv
 !docs/media/sales-recording.mp4
 !docs/media/unsheet-tour.mp4
+!examples/datasets/formula.csv
+!examples/expected_outputs/formula.csv
+!docs/media/formula-recording.mp4

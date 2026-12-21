@@ -55,8 +55,15 @@ const { spawnSync } = require('node:child_process');
       const blob = new Blob(chunks, {type:'video/mp4'});
       const url = URL.createObjectURL(blob);
       const frames = await (await import(module)).sampleFrames(url);
-      return {frames};
+      return {frames,clip:Array.from(new Uint8Array(await blob.arrayBuffer()))};
     }, module);
+    if (process.argv.includes('--encode')) {
+      const save=spawnSync(process.env.FFMPEG || 'ffmpeg', ['-v','error','-y','-i','pipe:0','-an',
+        '-c:v','libx264','-crf','15','-pix_fmt','yuv420p','-movflags','+faststart','docs/media/formula-recording.mp4'],
+        {input:Buffer.from(captured.clip),stdio:['pipe','inherit','inherit']});
+      if (save.status !== 0) throw new Error('Could not finalize the MP4. Check FFMPEG.');
+      return;
+    }
     const run = spawnSync(process.env.UNSHEET_PYTHON || 'python3', ['-c',await readFile('tests/browser/vision_eval.py','utf8')], {
       input:JSON.stringify(captured.frames), encoding:'utf8', stdio:['pipe','inherit','inherit'],
     });

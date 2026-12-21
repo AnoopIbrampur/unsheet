@@ -23,6 +23,8 @@ node tests/browser/smoke.cjs --vision
 
 ## Review a formula and correct a missed action
 
+Choose **Try a formula recording** under **Describe the workflow** in a new local workspace. Unsheet loads a [short clip](media/formula-recording.mp4), [four source orders](../examples/datasets/formula.csv) and a [reference](../examples/expected_outputs/formula.csv). The expected actions keep Open orders, multiply Units by Price, sum Total by Region and sort descending. Watch for an incomplete reading before accepting the draft.
+
 The model selector offers installed local Qwen 3.5 2B and 9B vision models. Try 2B first. A full scan retries an empty dialog once. **Stop after frame** keeps completed readings. **Read current frame** samples the paused video and inserts the new evidence in time order, replacing a reading within 0.05 seconds. A full scan replaces the previous readings. Keep up to 32 readings by skipping irrelevant frames and rebuilding.
 
 Under **Correct frame readings**, fix any misread labels, values or formulas. For example, use the heading `Calculated column` with these controls on separate lines.
@@ -38,6 +40,7 @@ The browser evaluation creates an original four-dialog clip in memory, reads it 
 
 ```sh
 node tests/browser/formulas.cjs
+npm test --prefix tests/browser -- --formula
 npm test --prefix tests/browser -- --corrections
 ```
 

@@ -29,7 +29,7 @@ def check(config, port=9443):
             time.sleep(1)
     else:
         raise RuntimeError("Pilot did not become ready")
-    for path in ("/app", "/assets/main.js", "/demo.mp4", "/api/recordings/example"):
+    for path in ("/app", "/assets/main.js", "/demo.mp4", "/api/recordings/example", "/api/recordings/example?example=formula"):
         conn = http.client.HTTPSConnection("localhost", port, context=context, timeout=5)
         method = "POST" if path == "/api/recordings/example" else "GET"
         conn.request(method, path, headers={"Origin": f"https://localhost:{port}"})

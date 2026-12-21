@@ -135,6 +135,9 @@ def describe():
             if path.endswith("/media"):
                 operation["responses"]["206"] = outcome | {"description": "Requested byte range"}
             params = deepcopy(path_params)
+            if path == "/api/recordings/example":
+                params.append({"in": "query", "name": "example", "required": False,
+                               "schema": {"type": "string", "enum": ["recording", "formula"]}})
             if request and request[0] == "binary":
                 fields = ["name", "sheet"] if path == "/api/files" else ["name", "duration"]
                 params.extend({

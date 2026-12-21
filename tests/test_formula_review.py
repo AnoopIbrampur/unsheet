@@ -91,3 +91,24 @@ class FormulaTests(unittest.TestCase):
         self.assertEqual(len(result["readings"]), 1)
         self.assertTrue(result["partial"])
         self.assertEqual(progress("test"), {"active": False})
+
+    def test_formula_example_through_recording_and_verified_run(self):
+        with TemporaryDirectory() as directory, serving(directory) as call:
+            code, example = call("POST", "/api/recordings/example?example=formula")
+            self.assertEqual(code, 201)
+            self.assertEqual(call("POST", "/api/recordings/example?example=other")[0], 422)
+            sales = call("POST", "/api/recordings/example")[1]
+            self.assertNotEqual(example["source"]["id"], sales["source"]["id"])
+            base = "/api/recordings/" + example["recording"]["id"]
+            self.assertEqual(call("GET", base + "/progress")[1], {"active": False})
+            self.assertEqual(call("GET", base + "/media", headers={"Range": "bytes=4-7"}), (206, b"ftyp"))
+            inputs = {"input": example["source"]["id"]}
+            steps = [frame(0.5, "Filter rows", "Column: Status\nOperator: equals\nValue: Open"),
+                     frame(2, "Calculated column", "New column: Total\nFormula: =B2*C2"),
+                     frame(4, "Group by", "Group by: Region\nColumn: Total\nFunction: Sum"),
+                     frame(6, "Sort range", "Column: sum_Total\nOrder: Descending")]
+            _, draft = call("POST", base + "/propose", {"inputs": inputs, "readings": steps})
+            code, result = call("POST", "/api/runs", {"inputs": inputs, "workflow": draft["workflow"],
+                                                       "expected_id": example["expected"]["id"]})
+            self.assertEqual(code, 201, result)
+            self.assertTrue(result["validation"]["matched"])

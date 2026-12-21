@@ -42,7 +42,9 @@ const assert = require('node:assert/strict');
   page.setDefaultTimeout(20000);
   const errors=[];
   page.on('pageerror',error=>{errors.push(error.message); console.error(error.message);});
-  page.on('requestfailed',request=>console.error(request.method(),new URL(request.url()).pathname,request.failure()));
+  page.on('requestfailed',request=>{
+    if (request.resourceType()==='script') errors.push(new URL(request.url()).pathname+' failed');
+  });
   page.on('response',response=>{if(response.status()>=500)console.error(response.status(),response.url());});
   if (process.argv.includes('--corrections')) {
     await page.route('**/api/recordings/local',route=>route.fulfill({json:{available:true,models:['qwen3.5:2b','qwen3.5:9b']}}));
@@ -80,11 +82,14 @@ const assert = require('node:assert/strict');
     console.log('Model selection, single-frame sampling and offline correction passed.');
     return;
   }
-  if (process.argv.includes('--vision')) {
-    await page.getByRole('button',{name:'Try a local video example'}).click();
+  const formula=process.argv.includes('--formula');
+  if (process.argv.includes('--vision') || formula) {
+    await page.getByRole('button',{name:formula?'Try a formula recording':'Try a local video example'}).click();
+    if (process.env.UNSHEET_EVAL_MODEL) await page.getByLabel('Local vision model').selectOption(process.env.UNSHEET_EVAL_MODEL);
     await page.getByRole('button',{name:'Read frames locally'}).click();
-    await page.getByText('Local review complete.').waitFor({timeout:150000});
-    await page.getByText(/proposed 3 steps/).waitFor();
+    await page.getByText('Local review complete.').waitFor({timeout:480000});
+    const summary=await page.locator('#recording-panel .callout').innerText();
+    assert.match(summary,formula?/proposed 4 steps/:/proposed 3 steps/);
     await page.getByRole('button',{name:'Review suggested workflow'}).click();
     await page.getByRole('button',{name:'Run workflow'}).click();
     await page.getByText('Verified against expected').waitFor();

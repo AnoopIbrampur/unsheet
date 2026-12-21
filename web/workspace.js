@@ -265,7 +265,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
-        ${state.localVision && !state.recording ? button('example-video','Try a local video example','video','light') : ''}
+        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}</div>` : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -533,12 +533,12 @@ export function workspace(root) {
         state.message='File deleted.';
       },'Deleting file…');
     }
-    if (name==='example-video') {
+    if (name==='example-video'||name==='formula-video') {
       if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
         if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
       }
       return job(async()=>{
-        const sample=await api('/api/recordings/example',{method:'POST'});
+        const sample=await api('/api/recordings/example'+(name==='formula-video'?'?example=formula':''),{method:'POST'});
         reset();
         state.sources={input:sample.source};
         state.expected=sample.expected;
