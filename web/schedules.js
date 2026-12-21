@@ -29,9 +29,14 @@ export function scheduleForm(state, button) {
   const ready=pinned && !missing.length;
   return `<details class="schedule-form" ${state.scheduleFormOpen?'open':''}>
     <summary>${icon('clock',17)} Schedule this workflow</summary>
-    <p>Repeat version ${number(state.saved.version)} with the selected file snapshots while Unsheet is running on this computer. Missed intervals are combined into one run.</p>
+    <p>Repeat version ${number(state.saved.version)} while the Unsheet server is running. Missed intervals are combined into one run.</p>
     ${!pinned?'<p class="fine">Save your changes before scheduling this draft.</p>':''}
     ${missing.length?`<p class="fine">Select files for ${esc(missing.map(input=>input.id).join(', '))}.</p>`:''}
+    ${ready && state.inboxAvailable?`<label class="field">Input source<select id="schedule-watch">
+      <option value="">Reuse selected files</option>
+      ${state.saved.workflow.inputs.map(({id})=>`<option value="${esc(id)}" ${state.scheduleWatchRole===id?'selected':''}>Watch a folder for ${esc(id)}</option>`).join('')}
+    </select></label>
+    <p class="fine">Watching creates a private inbox for one input. Each check uses the newest changed CSV or XLSX with matching columns. Other files, including any expected output, stay fixed.</p>`:''}
     ${ready?`<div class="schedule-form-row">
       <label class="field">Repeat every<input id="schedule-interval" type="number" min="1" max="525600" step="1" value="${esc(state.scheduleInterval)}"></label>
       <label class="field">Interval unit<select id="schedule-unit">
@@ -50,10 +55,13 @@ export function scheduleList(schedules, button, empty) {
       <header><span class="feature-icon">${icon('clock')}</span><div><h2>${esc(schedule.name)}</h2><p>Version ${number(schedule.version)} · ${esc(interval(schedule.interval_minutes))}</p></div>
         <span class="pill ${schedule.enabled?'green':''}">${schedule.enabled?'Active':'Paused'}</span></header>
       <dl>
-        <div><dt>Next run</dt><dd>${schedule.enabled ? esc(date(schedule.next_run_at)) : 'Paused'}</dd></div>
+        <div><dt>${schedule.watch_role?'Next check':'Next run'}</dt><dd>${schedule.enabled ? esc(date(schedule.next_run_at)) : 'Paused'}</dd></div>
         <div><dt>Last run</dt><dd>${esc(schedule.last_status?label(schedule.last_status):'Pending')}</dd></div>
         <div><dt>Bound files</dt><dd>${number(Object.keys(schedule.inputs || {}).length)}</dd></div>
       </dl>
+      ${schedule.watch_role?`<label class="field">Inbox for ${esc(schedule.watch_role)}<input readonly value="${esc(schedule.watch_directory)}"></label>
+        <p class="fine">Place completed exports here. Run now reads the newest file even if unchanged.</p>
+        <p class="fine" style="overflow-wrap:anywhere">${schedule.watch_checked_at?esc(date(schedule.watch_checked_at))+' · ':''}${esc(schedule.watch_note)}</p>`:''}
       ${schedule.last_error?`<p class="callout">${esc(schedule.last_error)}</p>`:''}
       <div class="action-row">
         ${button('schedule-run','Run now','arrow','light',`data-id="${id}"`)}
