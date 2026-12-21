@@ -82,14 +82,51 @@ const assert = require('node:assert/strict');
     console.log('Model selection, single-frame sampling and offline correction passed.');
     return;
   }
+  if (process.argv.includes('--wide')) {
+    await page.getByLabel('Upload input').setInputFiles(path.join(repo,'examples/datasets/formula.csv'));
+    await page.getByText('formula.csv uploaded.').waitFor();
+    await page.getByText('Compare against expected output',{exact:true}).click();
+    await page.getByLabel('Upload __expected').setInputFiles({
+      name:'expected.csv',mimeType:'text/csv',buffer:Buffer.from(
+        'Region,Units,Price,Status,Total\nWest,1,10,Open,10\nNorth,3,10,Open,30\nWest,3,10,Open,30\n'),
+    });
+    await page.getByText('expected.csv uploaded.').waitFor();
+    await page.getByText('Reference screen recording',{exact:true}).click();
+    await page.locator('#recording-file').setInputFiles(path.join(__dirname,'fixtures/excel-filter.mp4'));
+    await page.getByText('Recording uploaded.').waitFor();
+    await page.getByLabel('Local vision model').selectOption('apple-vision');
+    await page.getByRole('button',{name:'Read frames locally'}).click();
+    await page.getByText('Local review complete.').waitFor({timeout:180000});
+    const summary=await page.locator('#recording-panel .callout').innerText();
+    console.log(summary);
+    assert.match(summary,/proposed 2 steps/);
+    await page.getByRole('button',{name:'Review suggested workflow'}).click();
+    await page.getByRole('button',{name:'Run workflow'}).click();
+    await page.getByText('Verified against expected').waitFor();
+    console.log('Wide-screen Excel formula and filter matched all three open orders.');
+    return;
+  }
   const formula=process.argv.includes('--formula');
-  if (process.argv.includes('--vision') || formula) {
-    await page.getByRole('button',{name:formula?'Try a formula recording':'Try a local video example'}).click();
+  const excel=process.argv.includes('--excel');
+  if (process.argv.includes('--vision') || formula || excel) {
+    await page.getByRole('button',{name:excel?'Try Excel formulas':formula?'Try a formula recording':'Try a local video example'}).click();
     if (process.env.UNSHEET_EVAL_MODEL) await page.getByLabel('Local vision model').selectOption(process.env.UNSHEET_EVAL_MODEL);
     await page.getByRole('button',{name:'Read frames locally'}).click();
     await page.getByText('Local review complete.').waitFor({timeout:480000});
     const summary=await page.locator('#recording-panel .callout').innerText();
-    assert.match(summary,formula?/proposed 4 steps/:/proposed 3 steps/);
+    console.log(summary);
+    assert.match(summary,excel?/proposed 5 steps/:formula?/proposed 4 steps/:/proposed 3 steps/);
+    if (excel) {
+      await page.getByText('Focus on part of the recording').click();
+      await page.getByLabel('Start (seconds)').fill('3');
+      await page.getByLabel('End (seconds)').fill('4.4');
+      const partial=page.waitForResponse(response=>response.url().endsWith('/propose'));
+      await page.getByRole('button',{name:'Read frames locally'}).click();
+      const rebuilt=await (await partial).json();
+      assert.deepEqual(rebuilt.workflow.steps.map(s=>s.operation),['calculate','calculate','conditional','calculate','sort']);
+      assert.equal(rebuilt.workflow.steps[1].column,'Net');
+      console.log('Partial rescan retained the other steps.');
+    }
     await page.getByRole('button',{name:'Review suggested workflow'}).click();
     await page.getByRole('button',{name:'Run workflow'}).click();
     await page.getByText('Verified against expected').waitFor();

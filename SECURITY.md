@@ -8,7 +8,7 @@ The intake pipeline bounds upload and table size, rejects unsupported formats, a
 
 Report suspected vulnerabilities privately through the repository owner's contact channel. Include affected version and observable impact using synthetic data. Keep credentials and customer files out of reports.
 
-Choosing **Read frames locally** sends sampled stills to Ollama on loopback. These images can include any visible information in the uploaded video.
+Choosing **Read frames locally** processes sampled stills on the local server using Apple Vision in memory or Ollama on loopback. The Mac helper compiles from bundled Swift source in a private temporary directory. These images can include any visible information in the uploaded video.
 
 ## Optional services
 

@@ -10,3 +10,5 @@
 !examples/datasets/formula.csv
 !examples/expected_outputs/formula.csv
 !docs/media/formula-recording.mp4
+!docs/media/excel-recording.mp4
+!examples/expected_outputs/excel.csv

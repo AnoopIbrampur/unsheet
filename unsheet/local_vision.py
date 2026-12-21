@@ -1,5 +1,7 @@
 """Local-only recording review via an installed Ollama vision model."""
 
+from contextlib import nullcontext
+import time as clock
 import base64
 import binascii
 from http.client import HTTPConnection
@@ -9,7 +11,8 @@ import re
 from threading import Lock
 
 from .engine import WorkflowError, validate_workflow, AGGREGATION_ALIASES, AGGREGATIONS
-from .formulas import arithmetic
+from .formulas import formula_step
+from . import mac_vision, excel_evidence
 from .providers import ProviderError, _next_columns, _one, _parse_clause, _slug, _value
 
 MODEL = "qwen3.5:2b"
@@ -80,9 +83,9 @@ def read_frame(image, model=MODEL, *, retry=False):
     return json.loads(result["message"]["content"])
 
 
-def _validated_frames(frames, duration):
-    if not isinstance(frames, list) or not 1 <= len(frames) <= 8:
-        raise ProviderError("Choose a recording with one to eight sample frames.")
+def _validated_frames(frames, duration, limit=8):
+    if not isinstance(frames, list) or not 1 <= len(frames) <= limit:
+        raise ProviderError(f"Choose a recording with one to {limit} sample frames.")
     previous = -1
     for frame in frames:
         if not isinstance(frame, dict):
@@ -109,7 +112,7 @@ def _extract_text(result):
     return tuple(result[field].strip()[:500] for field in TEXT_FIELDS)
 
 
-def _control_step(heading, evidence, columns):
+def _control_step(heading, evidence, columns, table=None):
     fields = {}
     for line in evidence.splitlines():
         label, separator, value = line.partition(":")
@@ -126,7 +129,7 @@ def _control_step(heading, evidence, columns):
     if action in {"calculate", "calculated column", "add column", "new column", "formula", "create calculated column"}:
         target = target or column
     if target and formula:
-        return {"operation": "calculate", "column": target, "expression": arithmetic(formula, columns)}
+        return formula_step(target, formula, columns, table)
     if action in {"group by", "group rows", "summarize", "aggregate", "pivot table"}:
         group = fields.get("group by") or fields.get("rows")
         function = _slug(fields.get("function") or fields.get("summarize by") or "")
@@ -163,16 +166,16 @@ def _control_step(heading, evidence, columns):
             return step
     if action in {"sort", "sort rows", "sort range"}:
         order = _slug(fields.get("order") or fields.get("direction") or "")
-        if column and order in {"ascending", "descending", "a z", "z a", "largest to smallest",
+        if column and order in {"ascending", "descending", "a z", "z a", "a to z", "z to a", "largest to smallest",
                                 "smallest to largest"}:
             return {"operation": "sort", "columns": [_one(column, columns)],
-                    "descending": order in {"descending", "z a", "largest to smallest"}}
+                    "descending": order in {"descending", "z a", "z to a", "largest to smallest"}}
     if action in {"remove duplicates", "drop duplicates", "deduplicate"} and column:
         return {"operation": "drop_duplicates", "columns": [_one(column, columns)]}
     return None
 
 
-def _caption_step(heading, subtitle, columns):
+def _caption_step(heading, subtitle, columns, table=None):
     title = heading.strip(" .")
     if re.fullmatch(r"(remove|drop) duplicate(s| .+)", title, re.I):
         key = re.fullmatch(r"keep the first row for each (.+)", subtitle.strip(" ."), re.I)
@@ -190,14 +193,14 @@ def _caption_step(heading, subtitle, columns):
     title = re.sub(r"^total ", "sum ", title, flags=re.I)
     step = _parse_clause(title, columns)
     if step["operation"] == "calculate":
-        step["expression"] = arithmetic(step["expression"], columns)
+        return formula_step(step["column"], step["expression"], columns, table)
     return step
 
 
-def _interpret(heading, subtitle, controls, columns):
-    control = _control_step(heading, "\n".join((subtitle, controls)), columns)
+def _interpret(heading, subtitle, controls, columns, table=None):
+    control = _control_step(heading, "\n".join((subtitle, controls)), columns, table)
     try:
-        caption = _caption_step(heading, subtitle, columns)
+        caption = _caption_step(heading, subtitle, columns, table)
     except ProviderError:
         if control:
             return control
@@ -219,12 +222,25 @@ def _transcribe(frame, model):
     return dict(zip(TEXT_FIELDS, (heading, subtitle, controls)), time=frame["time"])
 
 
-def review(metadata, tables, frames, model=MODEL):
-    frames = _validated_frames(frames, metadata["duration"])
+def review(metadata, tables, frames, model=MODEL, prior=None):
+    started = clock.monotonic()
+    native = model == mac_vision.MODEL
+    frames = _validated_frames(frames, metadata["duration"], 24 if native else 8)
     if len(tables) != 1:
         raise ProviderError("Use one source spreadsheet for local recording review.")
-    if model not in (MODEL, LARGE_MODEL) or not available(model):
+    columns = next(iter(tables.values()))["columns"].copy()
+    if prior is not None:
+        if not isinstance(prior, list) or len(prior) > 32:
+            raise ProviderError("Use up to 32 earlier readings.")
+        if prior:
+            context = propose(metadata, tables, prior)
+            if prior[-1]["time"] >= frames[0]["time"]:
+                raise ProviderError("Earlier readings must precede the new frames.")
+            if context["workflow"]:
+                columns = context["workflow"]["expected_output_schema"]
+    if not native and (model not in (MODEL, LARGE_MODEL) or not available(model)):
         raise ProviderError("Start Ollama with the selected local Qwen vision model and try again.")
+    columns_at_start = columns.copy()
     if not BUSY.acquire(blocking=False):
         raise ProviderError("A local recording review is already running.")
     readings = []
@@ -232,35 +248,55 @@ def review(metadata, tables, frames, model=MODEL):
     with _PROGRESS_LOCK:
         _PROGRESS[key] = {"active": True, "total": len(frames), "completed": 0, "stopping": False}
     try:
-        for frame in frames:
-            if progress(key)["stopping"]:
-                break
-            try:
-                readings.append(_transcribe(frame, model))
-            except (KeyError, TypeError, ValueError, OSError):
-                readings.append(dict.fromkeys(TEXT_FIELDS, "") | {"time": frame["time"]})
-            with _PROGRESS_LOCK:
-                _PROGRESS[key]["completed"] += 1
+        with (mac_vision.reader() if native else nullcontext()) as reader:
+            for frame in frames:
+                if progress(key)["stopping"]:
+                    break
+                if native:
+                    lines = reader(frame["image"])
+                    reading = excel_evidence.extract(lines, columns)
+                    readings.append(reading | {"time": frame["time"]})
+                    try:
+                        step = _interpret(*_extract_text(reading), columns)
+                        updated = _next_columns(columns, step)
+                        if updated and len(set(updated)) == len(updated):
+                            columns = updated
+                    except (WorkflowError, ProviderError):
+                        pass  # The final pass below reports unresolved timestamps.
+                else:
+                    try:
+                        readings.append(_transcribe(frame, model))
+                    except (KeyError, TypeError, ValueError, OSError):
+                        readings.append(dict.fromkeys(TEXT_FIELDS, "") | {"time": frame["time"]})
+                with _PROGRESS_LOCK:
+                    _PROGRESS[key]["completed"] += 1
     finally:
         with _PROGRESS_LOCK:
             _PROGRESS.pop(key, None)
         BUSY.release()
     if not readings:
         raise ProviderError("Review stopped before the first frame.")
-    result = propose(metadata, tables, readings, model=model)
+    result = propose(metadata, tables, readings, model=model, initial_columns=columns_at_start)
+    if prior:
+        # A fragment can reference columns created earlier. It must be merged
+        # with the other readings before it can become an executable workflow.
+        result["workflow"] = None
+        result["message"] = "Partial reading ready. Rebuild with the earlier readings."
+    result["analysis_seconds"] = round(clock.monotonic() - started, 3)
+    result["model"] = model
     if len(readings) < len(frames):
         result["partial"] = True
         result["message"] = f"Stopped after {len(readings)} of {len(frames)} frames. " + result["message"]
     return result
 
 
-def propose(metadata, tables, readings, *, model=None):
+def propose(metadata, tables, readings, *, model=None, initial_columns=None):
     """Rebuild from timestamped observations, including explicit user corrections."""
     if len(tables) != 1 or not isinstance(readings, list) or not 1 <= len(readings) <= 32:
         raise ProviderError("Use one spreadsheet and 1–32 readings.")
     role, table = next(iter(tables.items()))
     source = table["columns"]
-    columns = source.copy()
+    columns = (initial_columns or source).copy()
     observations, steps, ambiguities = [], [], []
     previous_time, previous_evidence, previous_step = -1, None, None
     readable = 0
@@ -283,7 +319,7 @@ def propose(metadata, tables, readings, *, model=None):
         try:
             if not (heading or controls):
                 raise ProviderError("No readable action label or controls. Check this frame.")
-            step = _interpret(heading, subtitle, controls, columns)
+            step = _interpret(heading, subtitle, controls, columns, table)
             checked = validate_workflow({
                 "name": "Recording draft", "inputs": [{"id": role, "required_columns": source}],
                 "steps": [step],
@@ -310,9 +346,9 @@ def propose(metadata, tables, readings, *, model=None):
     workflow = None
     if steps:
         assumptions = ["Confirm the proposed operations against the recording before running."]
-        if any(step["operation"] == "calculate" for step in steps):
+        if any(step["operation"] in ("calculate", "conditional") for step in steps):
             assumptions.append("Check each formula. Cell letters use the current column order starting at A, "
-                               "with one header row. Arithmetic applies to every data row.")
+                               "with one header row. Verify fill-down, numeric cells and the capitalization of IF comparisons.")
         workflow = validate_workflow({
             "name": "Recording draft", "summary": "Steps inferred from spreadsheet labels and controls.",
             "inputs": [{"id": role, "required_columns": source}],
@@ -320,6 +356,8 @@ def propose(metadata, tables, readings, *, model=None):
             "warnings": ambiguities, "expected_output_schema": columns,
         })
     prefix = f"Local Qwen ({model.split(':')[-1]}) read" if model else "Reviewed evidence covered"
+    if model == mac_vision.MODEL:
+        prefix = "Apple Vision read"
     return {
         "status": "requires_review", "workflow": workflow, "observations": observations,
         "readings": readings, "ambiguities": ambiguities,

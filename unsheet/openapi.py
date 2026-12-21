@@ -65,6 +65,8 @@ def _schemas():
     text = {"type": "string"}
     identity = {"type": "string", "pattern": "^[a-f0-9]{32}$"}
     bindings = {"type": "object", "additionalProperties": identity, "minProperties": 1, "maxProperties": 12}
+    reading = _object({"time": {"type": "number"}, "heading": text, "subtitle": text,
+                       "controls": text}, ["time", "heading", "subtitle", "controls"])
     workflow = _object({
         "name": text, "summary": text, "steps": {"type": "array", "items": {"type": "object"}},
         "inputs": {"type": "array", "items": _object({"id": text, "required_columns": _string_array(), "column_mapping": {"type": "object", "additionalProperties": text}}, ["id"])},
@@ -90,11 +92,12 @@ def _schemas():
         "Toggle": _object({"enabled": {"type": "boolean"}}, ["enabled"]),
         "Readings": _object({"inputs": bindings, "readings": {
             "type": "array", "minItems": 1, "maxItems": 32,
-            "items": _object({"time": {"type": "number"}, "heading": text, "subtitle": text,
-                              "controls": text}, ["time", "heading", "subtitle", "controls"]),
+            "items": reading,
         }}, ["inputs", "readings"]),
-        "Frames": _object({"inputs": bindings, "model": {"enum": ["qwen3.5:2b", "qwen3.5:9b"]}, "frames": {
-            "type": "array", "minItems": 1, "maxItems": 8,
+        "Frames": _object({"inputs": bindings, "prior": {
+            "type": "array", "maxItems": 32, "items": reading,
+        }, "model": {"enum": ["apple-vision", "qwen3.5:2b", "qwen3.5:9b"]}, "frames": {
+            "type": "array", "minItems": 1, "maxItems": 24, "description": "Apple Vision accepts 24 frames. Qwen accepts 8.",
             "items": _object({"time": {"type": "number"}, "image": text}, ["time", "image"]),
         }}, ["inputs", "frames"]),
         "SavedRun": _object(run_properties, ["inputs"]),
@@ -137,7 +140,7 @@ def describe():
             params = deepcopy(path_params)
             if path == "/api/recordings/example":
                 params.append({"in": "query", "name": "example", "required": False,
-                               "schema": {"type": "string", "enum": ["recording", "formula"]}})
+                               "schema": {"type": "string", "enum": ["recording", "formula", "excel"]}})
             if request and request[0] == "binary":
                 fields = ["name", "sheet"] if path == "/api/files" else ["name", "duration"]
                 params.extend({

@@ -12,7 +12,7 @@ import re
 import socket
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import demos, engine, intake, local_vision
+from . import demos, engine, intake, local_vision, mac_vision
 from .execution import evaluate, preview
 from .bundle import bundle, report
 from .inference import infer_workflow
@@ -417,17 +417,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and path == "/api/recordings/local":
             models = [name for name in (local_vision.MODEL, local_vision.LARGE_MODEL)
                       if local_vision.available(name)]
+            if mac_vision.available():
+                models.insert(0, mac_vision.MODEL)
             return self._json({"available": bool(models), "models": models})
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
             example = query.get("example", ["recording"])[0]
-            if example not in ("recording", "formula"):
-                raise RequestError("Choose the sales or formula recording.")
-            video = "formula-recording.mp4" if example == "formula" else "sales-recording.mp4"
+            if example not in ("recording", "formula", "excel"):
+                raise RequestError("Choose the sales, formula or Excel recording.")
+            video = "sales-recording.mp4" if example == "recording" else f"{example}-recording.mp4"
             entries = []
             for folder in ("datasets", "expected_outputs"):
-                table = intake.parse((root / "examples" / folder / f"{example}.csv").read_bytes(), f"{example}.csv")
-                entries.append((f"{example}-{folder}.csv", table, _descriptor(table), example + ":" + folder))
+                stem = "formula" if folder == "datasets" and example == "excel" else example
+                table = intake.parse((root / "examples" / folder / f"{stem}.csv").read_bytes(), f"{stem}.csv")
+                entries.append((f"{stem}-{folder}.csv", table, _descriptor(table), stem + ":" + folder))
             source, expected = self.store.add_demo_files(entries)
             data = (root / "docs/media" / video).read_bytes()
             recording = self.store.add_recording(inspect_recording(video, data), data)
@@ -450,10 +453,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and action == "media":
                 return self._media(data, metadata["content_type"])
             if self.command == "POST" and action == "local":
-                payload = self._body(7_000_000)
+                payload = self._body(12_500_000)
                 tables = self.store.tables(_bindings(payload.get("inputs")))
                 return self._json(local_vision.review(metadata, tables, payload.get("frames"),
-                                                      payload.get("model", local_vision.MODEL)))
+                                                      payload.get("model", local_vision.MODEL), payload.get("prior")))
             if self.command == "POST" and action == "propose":
                 payload = self._body()
                 tables = self.store.tables(_bindings(payload.get("inputs")))

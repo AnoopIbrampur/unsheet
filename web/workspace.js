@@ -1,6 +1,6 @@
 import {hasSavedVersion, scheduleForm, scheduleList} from './schedules.js';
 import {editStep, readStep, summarizeStep} from './step-editor.js';
-import {mergeReading, readingEditor} from './evidence.js';
+import {mergeReading, readingEditor, mergeInterval, scanOptions} from './evidence.js';
 import {sampleFrames} from './frames.js';
 import {lineage} from './lineage.js';
 import {compareVersion} from './versions.js';
@@ -62,7 +62,7 @@ export function workspace(root) {
     overview:defaultSummary, templates:[], workflows:[], history:[], files:[], schedules:[],
     provider:'', operations:{}, prompt:'', sources:{input:null}, expected:null, workflow:null, saved:null,
     result:null, tab:'output', script:null, sql:null, sqlError:'', scheduleInterval:1, scheduleUnit:'1440', scheduleFormOpen:false,scheduleWatchRole:'', versions:null, tolerance:0, ordered:true, comparisonKeys:'',
-    demo:null, stepEditor:null, stepDraft:null, recording:null, recordingReview:null, recordingConsent:false,
+    demo:null, stepEditor:null, stepDraft:null, recording:null,scan:{}, recordingReview:null, recordingConsent:false,
   };
   const pageTitle = {
     overview:'Overview', new:'Workflow builder', workflows:'Workflows', templates:'Templates',
@@ -112,7 +112,7 @@ export function workspace(root) {
   }
   function reset() {
     Object.assign(state,{prompt:'',sources:{input:null},expected:null,workflow:null,saved:null,result:null,
-      tab:'output',script:null,sql:null,sqlError:'',scheduleInterval:1,scheduleUnit:'1440',scheduleFormOpen:false,scheduleWatchRole:'',versions:null,tolerance:0,ordered:true,comparisonKeys:'',demo:null,stepEditor:null,stepDraft:null,recording:null,recordingReview:null,recordingConsent:false});
+      tab:'output',script:null,sql:null,sqlError:'',scheduleInterval:1,scheduleUnit:'1440',scheduleFormOpen:false,scheduleWatchRole:'',versions:null,tolerance:0,ordered:true,comparisonKeys:'',demo:null,stepEditor:null,stepDraft:null,recording:null,scan:{},recordingReview:null,recordingConsent:false});
   }
   async function demo(id) {
     const loaded = await api(endpoint('demos', id),{method:'POST'});
@@ -221,12 +221,13 @@ export function workspace(root) {
       <summary>Reference screen recording</summary>
       ${recording ? `<div class="recording"><div class="source-head"><b>${esc(recording.name)}</b>
         ${button('delete-recording','Remove','close','plain')}</div>
+        ${recording.name==='excel-recording.mp4'?'<p>Sample Excel windows show four formula selections and a sort dialog. Check that you want the proposed sort before running.</p>':''}
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
         ${state.busy?'<div id="vision-progress" role="status"></div>':''}
         ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording, instructions, and input column metadata to OpenAI</label>`:''}
         ${state.localVision ? `<label class="field">Local vision model<select id="vision-model">
-          ${state.visionModels.map(model=>`<option value="${esc(model)}" ${model===state.visionModel?'selected':''}>${model.endsWith(':9b')?'Qwen 9B · larger, slower':'Qwen 2B · faster'}</option>`).join('')}
-        </select></label><p>Read the clip automatically or pause on a detail and read that frame. A full scan replaces earlier readings.</p>` : ''}
+          ${state.visionModels.map(model=>`<option value="${esc(model)}" ${model===state.visionModel?'selected':''}>${model==='apple-vision'?'Apple Vision · fast Excel scan':model.endsWith(':9b')?'Qwen 9B · detailed':'Qwen 2B · general'}</option>`).join('')}
+        </select></label><p>Scan the clip, then pause on a missed step and choose Read current frame. You can switch models for that frame. A full scan replaces earlier readings.</p>${scanOptions(state.scan)}` : ''}
         <div class="action-row">${state.localVision ? button('read-point','Read current frame','clock','light') : ''}${state.localVision ? button('local-review','Read frames locally','video','primary') : ''}${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
         ${review ? `<div class="callout"><b>${esc(label(review.status))}</b><p>${esc(review.message)}</p>
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
@@ -265,7 +266,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
-        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}</div>` : ''}
+        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light'):''}</div>` : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -388,7 +389,7 @@ export function workspace(root) {
           ${screenView()}
         </main>
       </div>`;
-    if (state.busy) root.querySelectorAll('button[data-action]').forEach(control=>control.disabled=true);
+    if (state.busy) root.querySelectorAll('button[data-action], #vision-model, [data-scan], [data-reading], [data-skip]').forEach(control=>control.disabled=true);
     if (focusId) {
       const replacement = document.getElementById(focusId);
       replacement?.focus({preventScroll:true});
@@ -533,17 +534,19 @@ export function workspace(root) {
         state.message='File deleted.';
       },'Deleting file…');
     }
-    if (name==='example-video'||name==='formula-video') {
+    if (['example-video','formula-video','excel-video'].includes(name)) {
       if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
         if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
       }
       return job(async()=>{
-        const sample=await api('/api/recordings/example'+(name==='formula-video'?'?example=formula':''),{method:'POST'});
+        const example={'formula-video':'formula','excel-video':'excel','example-video':'recording'}[name];
+        const sample=await api('/api/recordings/example?example='+example,{method:'POST'});
+        if (example==='excel') state.visionModel='apple-vision';
         reset();
         state.sources={input:sample.source};
         state.expected=sample.expected;
         state.recording=sample.recording;
-        state.message='Example ready. Select Read frames locally to propose steps.';
+        state.message=example==='excel'?'Excel captures loaded. Verify four formulas and a proposed sort against the reference.':'Example ready. Select Read frames locally to propose steps.';
         showPanel('recording-panel');
       },'Loading example…');
     }
@@ -562,7 +565,13 @@ export function workspace(root) {
           if (!previous.length) throw new Error('Keep at least one frame.');
           review=await request('/propose',{readings:previous});
         } else {
-          const frames=await sampleFrames(endpoint('recordings',state.recording.id,'/media'),point);
+          const started=performance.now();
+          const model=state.visionModel;
+          const {area,start:from,end:to}=state.scan;
+          const start=Number(from||0), end=to?Number(to):null;
+          const interval=point===null && Boolean(start || end!==null);
+          const frames=await sampleFrames(endpoint('recordings',state.recording.id,'/media'),point,{fast:model==='apple-vision',area,start,end});
+          const prior=point===null&&!interval?[]:previous.filter(r=>r.time<(point===null?start:point-.05));
           const url=endpoint('recordings',state.recording.id,'/progress');
           const panel=document.getElementById('vision-progress');
           let finished=false, timer, lastStatus;
@@ -583,21 +592,25 @@ export function workspace(root) {
           };
           timer=setTimeout(refresh,1000);
           try {
-            review=await request('/local',{frames,model:state.visionModel});
+            review=await request('/local',{frames,model,prior});
           } finally {
             finished=true;
             clearTimeout(timer);
           }
-          if (point!==null && previous.length) {
-            const readings=mergeReading(previous,review.readings[0]);
+          if ((point!==null || interval) && previous.length) {
+            const partial=review.partial;
+            const stop=partial?review.readings.at(-1).time+.000001:(end??Infinity);
+            const readings=point!==null?mergeReading(previous,review.readings[0]):mergeInterval(previous,review.readings,start,stop);
             review=await request('/propose',{readings});
+            if (partial) {review.partial=true; review.message='Partial scan. '+review.message;}
           }
+          review.message+=' Scan time including video sampling '+((performance.now()-started)/1000).toFixed(1)+' s.';
         }
         state.recordingReview=review;
         state.message=review.partial?'Partial review ready.':'Local review complete.';
         showPanel('recording-panel');
         if (point!==null) requestAnimationFrame(()=>{const v=document.getElementById('reference-video');if(v)v.currentTime=point;});
-      },name==='rebuild-readings'?'Rebuilding suggestion…':'Reading sampled frames with local Qwen…');
+      },name==='rebuild-readings'?'Rebuilding suggestion…':'Reading frames on this Mac…');
     }
     if (name==='analyze-recording') return job(async()=>{
       const inputs=requireFiles();
@@ -795,6 +808,7 @@ export function workspace(root) {
     if (input.id==='tolerance') state.tolerance=input.valueAsNumber || 0;
     if (input.id==='comparison-keys') state.comparisonKeys=input.value;
     if (input.id==='ordered') state.ordered=input.checked;
+    if (input.dataset.scan) state.scan[input.dataset.scan]=input.value;
     if (input.id==='vision-model') state.visionModel=input.value;
     if (input.dataset.reading!==undefined || input.dataset.skip!==undefined) {
       const review=state.recordingReview;
@@ -826,6 +840,7 @@ export function workspace(root) {
         const duration=await recordingDuration(file);
         const query=new URLSearchParams({name:file.name});
         if (duration) query.set('duration',duration);
+        state.scan={};
         state.recording=await api(`/api/recordings?${query}`,{method:'POST',body:file});
         state.recordingReview=null;
         state.recordingConsent=false;

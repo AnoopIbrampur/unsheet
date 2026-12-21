@@ -20,3 +20,24 @@ export function mergeReading(readings, reading) {
   if (kept.length >= 32) throw new Error('Skip a frame and rebuild before adding more readings.');
   return [...kept, reading].sort((a,b)=>a.time-b.time);
 }
+
+export function scanOptions(options={}) {
+  const {area='full',start='',end=''}=options;
+  const areas={full:'Full frame',left:'Left display',right:'Right display',top:'Top half',upperLeft:'Upper left quarter'};
+  return `<details class="data-details scan-options" ${area!=='full'||start||end?'open':''}>
+    <summary>Focus on part of the recording</summary>
+    <p>For a long recording, scan a shorter interval. Readings outside it stay in the draft. For two equal displays, choose the one showing Excel. Keep the cell address, formula bar and headers in view.</p>
+    <div class="scan-fields">
+      <label class="field">Screen area<select data-scan="area">${Object.entries(areas).map(([value,title])=>
+        `<option value="${value}" ${area===value?'selected':''}>${title}</option>`).join('')}</select></label>
+      <label class="field">Start (seconds)<input data-scan="start" type="number" min="0" step="0.1" placeholder="0" value="${esc(start)}"></label>
+      <label class="field">End (seconds)<input data-scan="end" type="number" min="0" step="0.1" placeholder="End of clip" value="${esc(end)}"></label>
+    </div>
+  </details>`;
+}
+
+export function mergeInterval(previous, incoming, start, end) {
+  const readings=previous.filter(item=>item.time<start || item.time>=end).concat(incoming);
+  if (readings.length>32) throw new Error('The combined draft exceeds 32 readings. Skip unneeded frames or narrow the interval.');
+  return readings.sort((a,b)=>a.time-b.time);
+}

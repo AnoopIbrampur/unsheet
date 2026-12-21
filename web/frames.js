@@ -2,6 +2,9 @@
 const MAX_PROBES = 48;
 const MAX_FRAMES = 8;
 const SIGNIFICANT_CHANGE = 0.003;
+const OCR_FRAMES = 24;
+const OCR_PROBES = 192;
+const OCR_PAYLOAD = 11900000; // Leave space for JSON and bindings in a 12 MB request.
 
 function visualDistance(left, right) {
   let changed = 0;
@@ -15,33 +18,107 @@ function visualDistance(left, right) {
   return changed / (left.length / 4);
 }
 
-export function selectFrameTimes(probes) {
-  if (!probes.length) return [];
-  const segments = [{first: 0, last: 0, change: 0}];
-  for (let index = 1; index < probes.length; index++) {
-    const active = segments.at(-1);
-    const change = visualDistance(probes[active.first].pixels, probes[index].pixels);
-    if (change >= SIGNIFICANT_CHANGE) {
-      segments.push({first: index, last: index, change});
-    } else {
-      active.last = index;
+// A short edit in Excel's formula bar can affect less than 0.1% of the screen.
+// Count high-contrast changes in small tiles near the top as well as globally.
+function spreadsheetDistance(left, right, width) {
+  const tilesAcross = Math.ceil(width/32);
+  const band = Math.ceil(left.length/4 * 0.42 / width);
+  const tiles = new Uint16Array(tilesAcross * Math.ceil(band/16));
+  let peak = 0, changed = 0;
+  for (let row = 0; row < left.length/(4*width); row++) {
+    for (let col = 0; col < width; col++) {
+      const i = (row*width + col)*4;
+      const delta = Math.max(Math.abs(left[i]-right[i]), Math.abs(left[i+1]-right[i+1]),
+        Math.abs(left[i+2]-right[i+2]));
+      if (delta < 30) continue;
+      changed++;
+      if (row < band && delta >= 48) {
+        const tile = (row>>4)*tilesAcross + (col>>5);
+        peak = Math.max(peak, ++tiles[tile]);
+      }
     }
   }
-  const selected = segments.length <= MAX_FRAMES ? segments : [
-    segments[0],
-    ...segments.slice(1, -1).sort((left, right) => (
-      score(right) - score(left) || left.first - right.first
-    )).slice(0, MAX_FRAMES-2),
-    segments.at(-1),
-  ].sort((left, right) => left.first - right.first);
-  return selected.map(segment => probes[Math.floor((segment.first + segment.last) / 2)].time);
+  const ratio = changed/(left.length/4);
+  if (ratio < SIGNIFICANT_CHANGE && peak < 16) return 0;
+  // Cap the influence of a full-screen scroll so brief dialog edits can compete.
+  return Math.min(0.1, ratio) + (peak >= 16 ? 0.05 : 0);
+}
+
+// Retain one reference thumbnail at a time, even on a ten-minute video.
+function sampler(fast, width) {
+  const segments = [];
+  let reference;
+  function add({time,pixels}) {
+    const change = !reference ? 1 : fast ? spreadsheetDistance(reference,pixels,width)
+      : visualDistance(reference,pixels);
+    if (fast ? change > 0 : change >= SIGNIFICANT_CHANGE) {
+      reference = pixels;
+      segments.push({times:[time],change});
+    } else {
+      segments.at(-1).times.push(time);
+    }
+  }
+  function choose() {
+    const limit = fast ? OCR_FRAMES : MAX_FRAMES;
+    let selected = segments;
+    if (segments.length > limit) {
+      const middle = segments.slice(1,-1);
+      const ranked = middle.sort((a,b)=>score(b)-score(a) || a.times[0]-b.times[0]);
+      const keep = new Set([segments[0],segments.at(-1)]);
+      if (fast) {
+        // Spread half the slots across the clip before taking the strongest changes.
+        const bins = Math.floor(limit/2);
+        const occupied = new Set();
+        const start = segments[0].times[0];
+        const span = segments.at(-1).times.at(-1)-start;
+        for (const item of ranked) {
+          const bin = Math.floor((item.times[0]-start)/span*bins);
+          if (!occupied.has(bin)) keep.add(item);
+          occupied.add(bin);
+        }
+      }
+      for (const item of ranked) {
+        if (keep.size >= limit) break;
+        keep.add(item);
+      }
+      selected = segments.filter(item=>keep.has(item));
+    }
+    return selected.map(({times})=>times[Math.floor((times.length-1)/2)]);
+  }
+  return {add,choose};
 }
 
 function score(segment) {
-  return segment.change * (1 + Math.log1p(segment.last - segment.first));
+  return segment.change * (1 + Math.log(segment.times.length));
 }
 
-export async function sampleFrames(source, point=null) {
+export function selectFrameTimes(probes, {fast=false, width}={}) {
+  const selection = sampler(fast,width);
+  for (const probe of probes) selection.add(probe);
+  return selection.choose();
+}
+
+function encodeFrame(video, image, context, budget, region) {
+  const {width,height} = image;
+  // Prefer native text resolution. Only resize if JPEG quality alone cannot fit.
+  for (const scale of [1,0.88,0.72,0.5,0.32]) {
+    if (scale !== 1) {
+      image.width = Math.max(1, Math.round(width*scale));
+      image.height = Math.max(1, Math.round(height*scale));
+    }
+    context.drawImage(video, ...region, 0, 0, image.width, image.height);
+    for (const quality of [0.9,0.74,0.56,0.46]) {
+      const data = image.toDataURL('image/jpeg',quality).split(',')[1];
+      if (data && data.length <= budget) {
+        if (scale !== 1) {image.width = width; image.height = height;}
+        return data;
+      }
+    }
+  }
+  throw new Error('Frame too large. Try cropping to the spreadsheet window.');
+}
+
+export async function sampleFrames(source, point=null, {fast=false,area="full",start=0,end=null}={}) {
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
@@ -80,25 +157,43 @@ export async function sampleFrames(source, point=null) {
     if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth) {
       throw new Error('Video duration unavailable.');
     }
-    const scale = Math.min(1, 960/video.videoWidth, 640/video.videoHeight);
-    const image = canvas(Math.round(video.videoWidth*scale), Math.round(video.videoHeight*scale));
+    const w=video.videoWidth, h=video.videoHeight;
+    const region=({
+      full:[0,0,w,h], left:[0,0,w/2,h], right:[w/2,0,w/2,h],
+      top:[0,0,w,h/2], upperLeft:[0,0,w/2,h/2],
+    })[area];
+    const [, ,width,height]=region;
+    const finish=Math.min(video.duration,end??video.duration);
+    if (point===null && !(start>=0 && finish>start)) throw new Error('Choose a time range within the recording.');
+    const span=finish-start;
+    const scale = Math.min(1, (fast ? 1920 : 960)/width, (fast ? 1200 : 640)/height);
+    const image = canvas(Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
     const imageContext = image.getContext('2d');
-    const thumbScale = Math.min(256/video.videoWidth, 256/video.videoHeight);
-    const thumb = canvas(Math.max(1, Math.round(video.videoWidth*thumbScale)),
-      Math.max(1, Math.round(video.videoHeight*thumbScale)));
+    const thumbScale = (fast ? 512 : 256)/Math.max(width,height);
+    const thumb = canvas(Math.max(1, Math.round(width*thumbScale)),
+      Math.max(1, Math.round(height*thumbScale)));
     const probeContext = thumb.getContext('2d', {willReadFrequently: true});
-    const count = point !== null ? 0 : Math.min(MAX_PROBES, Math.max(1, Math.ceil(video.duration/0.35)));
-    const probes = [];
+    const count = point !== null ? 0 : Math.min(fast ? OCR_PROBES : MAX_PROBES, Math.max(1, Math.ceil(span/0.35)));
+    const selection = sampler(fast, thumb.width);
     for (let i = 0; i < count; i++) {
-      const time = video.duration * (i+0.5)/count;
+      const time = start + span * (i+0.5)/count;
       await seek(time);
-      probeContext.drawImage(video, 0, 0, thumb.width, thumb.height);
-      probes.push({time, pixels: probeContext.getImageData(0, 0, thumb.width, thumb.height).data});
+      probeContext.drawImage(video, ...region, 0, 0, thumb.width, thumb.height);
+      selection.add({time, pixels: probeContext.getImageData(0, 0, thumb.width, thumb.height).data});
     }
     const frames = [];
-    for (const time of point !== null ? [point] : selectFrameTimes(probes)) {
+    const times = point !== null ? [point] : selection.choose();
+    let available = OCR_PAYLOAD;
+    for (const time of times) {
       await seek(time);
-      imageContext.drawImage(video, 0, 0, image.width, image.height);
+      if (fast) {
+        const budget = Math.min(800000, Math.floor(available/(times.length-frames.length)));
+        const data = encodeFrame(video,image,imageContext,budget,region);
+        available -= data.length;
+        frames.push({time,image:data});
+        continue;
+      }
+      imageContext.drawImage(video, ...region, 0, 0, image.width, image.height);
       frames.push({time, image:image.toDataURL('image/jpeg',0.86).split(',')[1]});
     }
     return frames;

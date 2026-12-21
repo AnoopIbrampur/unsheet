@@ -12,7 +12,7 @@ SQLite creates each workflow version and updates the current snapshot in one tra
 
 ## Providers and recordings
 
-The local provider handles explicit column operations and example instructions. The optional OpenAI text adapter uses a structured envelope, validates transformed parameters with the same registry, and passes schema metadata without rows. The video adapter adds validated timestamp ranges and observed evidence. It uploads an MP4 after consent, passes the written description and column names to the documented Responses video tool, and attempts provider file deletion in a cleanup block. Manual review uses playback. Local Qwen can transcribe sampled headings and propose steps for confirmation.
+The local provider handles explicit column operations and example instructions. The optional OpenAI text adapter uses a structured envelope, validates transformed parameters with the same registry, and passes schema metadata without rows. The video adapter adds validated timestamp ranges and observed evidence. It uploads an MP4 after consent, passes the written description and column names to the documented Responses video tool, and attempts provider file deletion in a cleanup block. Manual review uses playback. On macOS the browser selects up to 24 changed frames, and a Swift helper returns text boxes via pipes. Python matches controls and same-row formulas to the evolving schema. Local Qwen can also transcribe sampled headings and propose steps for confirmation.
 
 ## Export
 

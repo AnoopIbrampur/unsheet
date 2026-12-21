@@ -142,7 +142,7 @@ def _next_columns(columns, step):
         return [step["mapping"].get(value, value) for value in columns]
     if operation == "group_by":
         return step["columns"] + [entry["alias"] for entry in step["aggregations"]]
-    if operation == "calculate" and step["column"] not in columns:
+    if operation in ("calculate", "conditional") and step["column"] not in columns:
         return [*columns, step["column"]]
     return columns
 
