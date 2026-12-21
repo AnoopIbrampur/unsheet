@@ -36,14 +36,21 @@ def check(config, port=9443):
     context = ssl.create_default_context(cafile=str(config / "clients-ca.pem"))
     context.load_cert_chain(config / "ada.pem", config / "ada.key")
     wait_ready(context, port)
-    for path in ("/app", "/assets/main.js", "/demo.mp4", "/api/recordings/example", "/api/recordings/example?example=formula"):
-        conn = http.client.HTTPSConnection("localhost", port, context=context, timeout=5)
-        method = "POST" if path == "/api/recordings/example" else "GET"
-        conn.request(method, path, headers={"Origin": f"https://localhost:{port}"})
-        response = conn.getresponse()
-        assert response.status == (201 if method == "POST" else 200), (path, response.status)
-        assert response.read()
-        conn.close()
+    requests = [
+        ("GET", "/app", 200), ("GET", "/assets/main.js", 200), ("GET", "/demo.mp4", 200),
+        ("POST", "/api/recordings/example", 201),
+        ("POST", "/api/recordings/example?example=formula", 201),
+    ]
+    for method, path, expected in requests:
+        with closing(http.client.HTTPSConnection("localhost", port, context=context, timeout=5)) as conn:
+            conn.request(method, path, headers={"Origin": f"https://localhost:{port}"})
+            response = conn.getresponse()
+            assert response.status == expected, (method, path, response.status)
+            data = response.read()
+            assert data
+            if method == "POST":
+                expected_name = "formula-recording.mp4" if "formula" in path else "sales-recording.mp4"
+                assert json.loads(data)["recording"]["name"] == expected_name
 
 
 def main():

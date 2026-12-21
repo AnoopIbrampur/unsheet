@@ -99,6 +99,11 @@ class BetaTests(unittest.TestCase):
             with self.assertLogs("unsheet.beta", level="ERROR"):
                 self.assertEqual(self.call("ada")[0], 503)
 
+    def test_pilot_image_checks_against_native_https(self):
+        from pilot_container import check
+        with tempfile.TemporaryDirectory() as root, self.serving(Path(root)):
+            check(self.config, self.port)
+
     def test_persistence_and_scope(self):
         with tempfile.TemporaryDirectory() as root:
             with self.serving(Path(root)) as server:
