@@ -9,3 +9,9 @@ The intake pipeline bounds upload and table size, rejects unsupported formats, a
 Report suspected vulnerabilities privately through the repository owner's contact channel. Include affected version and observable impact using synthetic data. Keep credentials and customer files out of reports.
 
 Choosing **Read frames locally** sends sampled stills to Ollama on loopback. These images can include any visible information in the uploaded video.
+
+## Optional services
+
+The separate [pilot entry point](docs/PRIVATE_BETA.md) requires client certificates and isolates workspace files. Its retention worker is opt-in and covers runs and recordings only. Protect the host disk and backups separately. A local [inbox](docs/INBOX.md) is a separate directory on disk. Removing a schedule does not remove its exports. Only write approved data there.
+
+The optional [Google import](docs/GOOGLE_SYNC.md) and [sandbox billing](docs/PILOT.md) commands use dedicated environment variables and fixed HTTPS destinations. Run them separately from the app and keep secrets out of browser storage, screenshots and command history. No billing or Google credentials are required for local analysis.

@@ -1,0 +1,11 @@
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UNSHEET_DISABLE_INBOX=1
+WORKDIR /app
+COPY unsheet/*.py unsheet/
+COPY web/*.js web/*.css web/index.html web/
+COPY examples/datasets/recording.csv examples/datasets/
+COPY examples/expected_outputs/recording.csv examples/expected_outputs/
+COPY docs/media/sales-recording.mp4 docs/media/unsheet-tour.mp4 docs/media/
+RUN install -d -o 10001 -g 10001 -m 700 /var/lib/unsheet && python -B -m unsheet.beta --help >/dev/null
+USER 10001:10001
+ENTRYPOINT ["python", "-m", "unsheet.beta", "--container", "--config", "/run/unsheet", "--data-dir", "/var/lib/unsheet"]

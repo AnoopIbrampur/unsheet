@@ -1,0 +1,27 @@
+services:
+  pilot:
+    build: .
+    ports:
+      - "127.0.0.1:9443:9443"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 96
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    volumes:
+      - type: bind
+        source: ${UNSHEET_BETA_CONFIG:?Set UNSHEET_BETA_CONFIG to a dedicated server config directory}
+        target: /run/unsheet
+        read_only: true
+        bind:
+          create_host_path: false
+      - pilot-data:/var/lib/unsheet
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+volumes:
+  pilot-data:

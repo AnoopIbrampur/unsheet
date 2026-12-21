@@ -1,0 +1,9 @@
+**
+!unsheet/*.py
+!web/*.html
+!web/*.js
+!web/*.css
+!examples/datasets/recording.csv
+!examples/expected_outputs/recording.csv
+!docs/media/sales-recording.mp4
+!docs/media/unsheet-tour.mp4

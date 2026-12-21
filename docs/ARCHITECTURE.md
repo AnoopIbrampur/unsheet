@@ -24,9 +24,13 @@ SQLite and in-process tables fit a loopback portfolio MVP. Production would need
 
 ## Local recurring execution
 
-A single worker per server polls SQLite every five seconds. Each schedule references one immutable workflow version and fixed uploaded file IDs. Missed intervals produce one run on restart. The next interval starts at completion. A manually requested run leaves the regular deadline in place.
+A single worker per server polls SQLite every five seconds. Each schedule references one immutable workflow version and initial uploaded file IDs. A watched schedule substitutes a validated fresh table for one input role in memory. The schedule stores a content digest and the latest accepted modification time. Missed intervals produce one run on restart. The next interval starts at completion. A manually requested run leaves the regular deadline in place.
 
 A worker obtains an exclusive claim inside a short SQLite write transaction. Execution runs outside the transaction. A second transaction checks claim ownership, stores the report, and advances the deadline together. A stale claim expires after 15 minutes. Pausing a running automatic schedule invalidates its claim, discarding pending results. A failed evaluation pauses the schedule and retains an error report. Deleting a saved workflow cascades to its schedules. Historical run snapshots remain accessible.
+
+## Private pilot
+
+The optional HTTPS service authenticates a client certificate before selecting a workspace. Each participant has a separate SQLite store and scheduler. Resource limits and maintenance are described in [the pilot guide](PRIVATE_BETA.md). The default local server remains separate. External Google and sandbox checkout commands run independently and receive no access through the web UI.
 
 ## Portability
 
