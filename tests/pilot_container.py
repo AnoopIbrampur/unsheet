@@ -1,5 +1,6 @@
 """CI smoke check for a unique disposable Compose project using ephemeral credentials."""
 
+from contextlib import closing
 import http.client
 import json
 import os
@@ -14,21 +15,27 @@ import time
 from test_beta import issue
 
 
+def wait_ready(context, port):
+    # The published Docker port may accept a socket before the TLS listener is ready.
+    # Retry only startup transport interruptions. Certificate errors remain fatal.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            with closing(http.client.HTTPSConnection("localhost", port, context=context, timeout=3)) as conn:
+                conn.request("GET", "/health")
+                health = conn.getresponse()
+                assert health.status == 200 and json.loads(health.read())["pilot"]
+                return
+        except (ConnectionError, TimeoutError, ssl.SSLEOFError) as exc:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Pilot did not become ready") from exc
+            time.sleep(1)
+
+
 def check(config, port=9443):
     context = ssl.create_default_context(cafile=str(config / "clients-ca.pem"))
     context.load_cert_chain(config / "ada.pem", config / "ada.key")
-    for _ in range(30):
-        try:
-            conn = http.client.HTTPSConnection("localhost", port, context=context, timeout=3)
-            conn.request("GET", "/health")
-            health = conn.getresponse()
-            assert health.status == 200 and json.loads(health.read())["pilot"]
-            conn.close()
-            break
-        except (ConnectionError, TimeoutError):
-            time.sleep(1)
-    else:
-        raise RuntimeError("Pilot did not become ready")
+    wait_ready(context, port)
     for path in ("/app", "/assets/main.js", "/demo.mp4", "/api/recordings/example", "/api/recordings/example?example=formula"):
         conn = http.client.HTTPSConnection("localhost", port, context=context, timeout=5)
         method = "POST" if path == "/api/recordings/example" else "GET"
