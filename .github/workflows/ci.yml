@@ -60,3 +60,4 @@ jobs:
       - run: npm ci --prefix tests/browser
       - run: npx --prefix tests/browser playwright install --with-deps chromium
       - run: npm test --prefix tests/browser
+      - run: npm test --prefix tests/browser -- --corrections

@@ -60,7 +60,7 @@ class ServerTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             with serving(root) as call:
-                self.assertEqual(call("GET", "/health"), (200, {"status": "ok", "provider": "local"}))
+                self.assertEqual(call("GET", "/health"), (200, {"status": "ok", "provider": "local", "inbox_available": True}))
                 status, schema = call("GET", "/openapi.json")
                 self.assertEqual(status, 200)
                 self.assertEqual(schema["openapi"], "3.1.0")

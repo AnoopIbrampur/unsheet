@@ -39,6 +39,8 @@ SECTIONS = {
     "/api/runs/{run_id}/json": [("get", "Download workflow definition")],
     "/api/recordings/local": [("get", "Check local vision availability")],
     "/api/recordings/example": [("post", "Load synthetic video and example inputs", 201)],
+    "/api/recordings/{recording_id}/progress": [("get", "Read scan progress"), ("post", "Stop after this frame")],
+    "/api/recordings/{recording_id}/propose": [("post", "Rebuild from corrected readings", 200, "Readings")],
     "/api/recordings/{recording_id}/local": [("post", "Review sampled frames locally", 200, "Frames")],
     "/api/recordings": [("post", "Upload reference recording", 201, "binary")],
     "/api/recordings/{recording_id}": [("get", "Read recording metadata"), ("delete", "Delete recording", 204)],
@@ -81,11 +83,17 @@ def _schemas():
         "Generate": _object({"instruction": text, "inputs": bindings}, ["instruction", "inputs"]),
         "Infer": _object({"inputs": bindings, "expected_id": identity}, ["inputs", "expected_id"]),
         "Schedule": _object(run_properties | {
+            "watch_role": text,
             "interval_minutes": {"type": "integer", "minimum": 1, "maximum": 525600},
             "workflow_id": identity, "version": {"type": "integer", "minimum": 1},
         }, ["inputs", "workflow_id", "version", "interval_minutes"]),
         "Toggle": _object({"enabled": {"type": "boolean"}}, ["enabled"]),
-        "Frames": _object({"inputs": bindings, "frames": {
+        "Readings": _object({"inputs": bindings, "readings": {
+            "type": "array", "minItems": 1, "maxItems": 32,
+            "items": _object({"time": {"type": "number"}, "heading": text, "subtitle": text,
+                              "controls": text}, ["time", "heading", "subtitle", "controls"]),
+        }}, ["inputs", "readings"]),
+        "Frames": _object({"inputs": bindings, "model": {"enum": ["qwen3.5:2b", "qwen3.5:9b"]}, "frames": {
             "type": "array", "minItems": 1, "maxItems": 8,
             "items": _object({"time": {"type": "number"}, "image": text}, ["time", "image"]),
         }}, ["inputs", "frames"]),

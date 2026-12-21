@@ -1,5 +1,6 @@
 import {hasSavedVersion, scheduleForm, scheduleList} from './schedules.js';
 import {editStep, readStep, summarizeStep} from './step-editor.js';
+import {mergeReading, readingEditor} from './evidence.js';
 import {sampleFrames} from './frames.js';
 import {lineage} from './lineage.js';
 import {compareVersion} from './versions.js';
@@ -60,7 +61,7 @@ export function workspace(root) {
     screen:'overview', busy:false, message:'', error:'',
     overview:defaultSummary, templates:[], workflows:[], history:[], files:[], schedules:[],
     provider:'', operations:{}, prompt:'', sources:{input:null}, expected:null, workflow:null, saved:null,
-    result:null, tab:'output', script:null, sql:null, sqlError:'', scheduleInterval:1, scheduleUnit:'1440', scheduleFormOpen:false, versions:null, tolerance:0, ordered:true, comparisonKeys:'',
+    result:null, tab:'output', script:null, sql:null, sqlError:'', scheduleInterval:1, scheduleUnit:'1440', scheduleFormOpen:false,scheduleWatchRole:'', versions:null, tolerance:0, ordered:true, comparisonKeys:'',
     demo:null, stepEditor:null, stepDraft:null, recording:null, recordingReview:null, recordingConsent:false,
   };
   const pageTitle = {
@@ -111,7 +112,7 @@ export function workspace(root) {
   }
   function reset() {
     Object.assign(state,{prompt:'',sources:{input:null},expected:null,workflow:null,saved:null,result:null,
-      tab:'output',script:null,sql:null,sqlError:'',scheduleInterval:1,scheduleUnit:'1440',scheduleFormOpen:false,versions:null,tolerance:0,ordered:true,comparisonKeys:'',demo:null,stepEditor:null,stepDraft:null,recording:null,recordingReview:null,recordingConsent:false});
+      tab:'output',script:null,sql:null,sqlError:'',scheduleInterval:1,scheduleUnit:'1440',scheduleFormOpen:false,scheduleWatchRole:'',versions:null,tolerance:0,ordered:true,comparisonKeys:'',demo:null,stepEditor:null,stepDraft:null,recording:null,recordingReview:null,recordingConsent:false});
   }
   async function demo(id) {
     const loaded = await api(endpoint('demos', id),{method:'POST'});
@@ -145,8 +146,15 @@ export function workspace(root) {
   function overview() {
     const counts = [['Saved workflows','workflow',state.overview.workflow_count],['Executions','clock',state.overview.run_count],
       ['Rows processed','grid',state.overview.rows_processed],['Successful runs','check',state.overview.successful_runs]];
+    const firstVisit = !state.overview.workflow_count && !state.overview.run_count;
+    const guide = `<section class="first-report" aria-label="First report">
+      <div><span class="eyebrow">Guided example</span><h2>Make your first sales report</h2>
+      <p>Start with 5,945 sample transactions. Review how Unsheet calculates revenue, then check the totals against a finished report.</p></div>
+      <div>${button('demo','Start walkthrough','arrow','primary','data-id="sales"')}
+      <a href="/#tour" class="button plain">${icon('video',16)} Watch the tour</a></div>
+    </section>`;
     return `<div class="page-head"><div><h1>Overview</h1><p>Build, validate, and reuse your spreadsheet workflows.</p></div></div>
-      <dl class="metrics">${counts.map(([name,glyph,count])=>`<div><dt>${esc(name)} ${icon(glyph,18)}</dt><dd>${number(count)}</dd></div>`).join('')}</dl>
+      ${firstVisit ? guide : `<dl class="metrics">${counts.map(([name,glyph,count])=>`<div><dt>${esc(name)} ${icon(glyph,18)}</dt><dd>${number(count)}</dd></div>`).join('')}</dl>`}
       <section><div class="section-line"><h2>Start with an example</h2><a href="#templates" class="text-link">All templates ${icon('arrow',15)}</a></div>${templateCards(state.templates,true)}</section>
       <div class="split"><section class="card list-card"><div class="section-line"><h2>Recent workflows</h2><a href="#workflows">View all</a></div>${savedRows(state.overview.workflows || [])}</section>
       <section class="card list-card"><div class="section-line"><h2>Recent runs</h2><a href="#history">View all</a></div>${runRows(state.overview.runs || [])}</section></div>`;
@@ -214,14 +222,19 @@ export function workspace(root) {
       ${recording ? `<div class="recording"><div class="source-head"><b>${esc(recording.name)}</b>
         ${button('delete-recording','Remove','close','plain')}</div>
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
+        ${state.busy?'<div id="vision-progress" role="status"></div>':''}
         ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording, instructions, and input column metadata to OpenAI</label>`:''}
-        <div class="action-row">${state.localVision ? button('local-review','Read frames locally','video','primary') : ''}${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
+        ${state.localVision ? `<label class="field">Local vision model<select id="vision-model">
+          ${state.visionModels.map(model=>`<option value="${esc(model)}" ${model===state.visionModel?'selected':''}>${model.endsWith(':9b')?'Qwen 9B · larger, slower':'Qwen 2B · faster'}</option>`).join('')}
+        </select></label><p>Read the clip automatically or pause on a detail and read that frame. A full scan replaces earlier readings.</p>` : ''}
+        <div class="action-row">${state.localVision ? button('read-point','Read current frame','clock','light') : ''}${state.localVision ? button('local-review','Read frames locally','video','primary') : ''}${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
         ${review ? `<div class="callout"><b>${esc(label(review.status))}</b><p>${esc(review.message)}</p>
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
           ${review.observations?.length?`<div class="record-list static">${review.observations.map(item=>`<div>
             ${button('seek-recording',`${Number(item.timestamp_start).toFixed(1)}s`, 'clock','light',`data-time="${Number(item.timestamp_start)}"`)}
             <span><b>${esc(item.observed_action)}</b><small>${esc(item.evidence)}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
-          ${review.workflow?button('recording-workflow','Review suggested workflow','workflow','light'):''}`:''}
+          ${readingEditor(review,button)}
+          ${review.workflow&&!review.dirty?button('recording-workflow','Review suggested workflow','workflow','light'):''}`:''}
         </div>` : `<label class="field recording">Upload MP4, MOV, or WebM<input id="recording-file" type="file" accept=".mp4,.mov,.webm"></label>`}
     </details>`;
   }
@@ -235,6 +248,10 @@ export function workspace(root) {
         ${[['sources','Inputs',true],['instructions','Instructions',true],['review','Review',Boolean(state.workflow)],['results','Results',Boolean(state.result)]]
           .map(([id,name,enabled],index)=>`<button type="button" data-action="jump" data-id="${id}" ${enabled?'':'disabled'}><span>${index+1}</span>${name}</button>`).join('')}
       </nav>
+      ${state.demo && !state.workflow && !state.recording ? `<aside class="demo-next">
+        <div><b>Sample files loaded</b><p>The source and reference report are ready. Read the sample instructions, then choose <strong>Generate workflow</strong>.</p></div>
+        ${button('jump','Read instructions','arrow','light','data-id="instructions"')}
+      </aside>` : ''}
       <div class="workbench">
       <section class="card work-panel" id="sources"><div class="panel-head"><span class="step-index">1</span><div><h2>Add input files</h2><p>Use the same role name when rerunning with a new file.</p></div></div>
         <div class="source-list">${roles.map(role=>sourceCard(role,state.sources[role])).join('')}</div>
@@ -311,8 +328,21 @@ export function workspace(root) {
       ${state.screen === 'new' && !state.saved ? button('save','Save workflow','workflow','light') : ''}</div>
     </section>`;
   }
+  function workspaceLabel() {
+    return state.pilot == null ? 'Workspace' : state.pilot ? 'Private pilot' : 'Local workspace';
+  }
+  function storageNotice() {
+    const location = state.pilot
+      ? 'Files, recordings and workflow history are stored on the pilot operator’s server. Upload only approved data.'
+      : 'This single-user workspace stores files and history on this computer.';
+    const retention = state.retentionDays
+      ? ` Runs and recordings expire after ${number(state.retentionDays)} days. Uploaded inputs and saved workflows are kept until removed.`
+      : '';
+    return `<h2>${state.pilot ? 'Server storage' : 'Local storage'}</h2>
+      <p>${location}${retention} Use <a class="text-link" href="#files">Data files</a> to remove uploaded files. Existing run history may still contain values from those files.</p>`;
+  }
   function heading(title,description,action='') {
-    return `<div class="page-head"><div><span class="eyebrow">Local workspace</span><h1>${title}</h1><p>${description}</p></div>${action}</div>`;
+    return `<div class="page-head"><div><span class="eyebrow">${workspaceLabel()}</span><h1>${title}</h1><p>${description}</p></div>${action}</div>`;
   }
   function fileRows() {
     return state.files.length ? `<div class="record-list static">${state.files.map(file=>`<div>
@@ -329,10 +359,10 @@ export function workspace(root) {
           <h2>Use a saved workflow as a template</h2><p>Select a workflow to create an independent copy with fresh inputs.</p>
           ${savedRows(state.workflows,true)}</section>` : '');
       case 'schedules': return heading('Schedules','Manage recurring runs of saved workflows.',button('refresh-schedules','Refresh','refresh','light'))+
-        '<p class="schedule-note">Schedules run while Unsheet is open and reuse the files selected at creation.</p>'+scheduleList(state.schedules,button,empty);
+        '<p class="schedule-note">Schedules run while the Unsheet server is active. Refresh to see the latest checks.</p>'+scheduleList(state.schedules,button,empty);
       case 'history': return heading('Execution history','Inspect past runs, validation reports, and exports.')+`<section class="card">${runRows(state.history)}</section>`;
       case 'files': return heading('Data files','Review and manage spreadsheets stored in this workspace.',button('new','Add files to a workflow','upload','primary'))+`<section class="card">${fileRows()}</section>`;
-      case 'settings': return heading('Settings','Review how this Unsheet instance processes and stores data.')+`<section class="card work-panel"><h2>Workflow provider</h2><p><span class="pill green">${esc(label(state.provider || 'Local generator'))}</span></p><p>The local provider works without an API key. A configured OpenAI provider receives instructions and column metadata for workflow generation.</p><h2>Local storage</h2><p>This single-user workspace runs on this computer. Use <a class="text-link" href="#files">Data files</a> to remove uploaded files.</p></section>`;
+      case 'settings': return heading('Settings','Review how this Unsheet instance processes and stores data.')+`<section class="card work-panel"><h2>Workflow provider</h2><p><span class="pill green">${esc(label(state.provider || 'Local generator'))}</span></p><p>The local provider works without an API key. A configured OpenAI provider receives instructions and column metadata for workflow generation.</p>${storageNotice()}</section>`;
       case 'result': return heading('Run details','Review the saved output and validation from this execution.',`<a class="button light" href="#history">${icon('clock',16)} Execution history</a>`)+(state.result ? results() : empty('clock','Select a run','Use execution history to open a saved run.'));
       default: return overview();
     }
@@ -348,7 +378,7 @@ export function workspace(root) {
 
         ${button('new','New workflow','plus','primary side-create')}
         <nav aria-label="Workspace navigation">${routes.map(([page,glyph,title])=>`<a href="#${page}" ${state.screen===page?'aria-current="page"':''}>${icon(glyph,18)}<span>${title}</span></a>`).join('')}</nav>
-        <div class="sidebar-footer"><span class="status-dot"></span> Local workspace</div>
+        <div class="sidebar-footer"><span class="status-dot"></span> ${workspaceLabel()}</div>
       </aside>
       <div class="workspace-main">
         <header class="work-header"><span>Workspace ${icon('chevron',13)} <b>${pageTitle[state.screen]}</b></span><a href="/" class="text-link">Product home ${icon('diagonal',14)}</a></header>
@@ -416,6 +446,7 @@ export function workspace(root) {
       if (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>525600) throw new Error('Choose a whole interval from one minute to one year.');
       await api('/api/schedules',{method:'POST',json:{workflow_id:state.saved.id,version:state.saved.version,
         inputs:Object.fromEntries(roles.map(role=>[role,files[role]])),interval_minutes:intervalMinutes,
+        watch_role:state.scheduleWatchRole || undefined,
         expected_id:state.expected?.id,ordered:state.ordered,tolerance:state.tolerance,
         keys:state.comparisonKeys.split(',').map(key=>key.trim()).filter(Boolean)}});
       await load('schedules');
@@ -429,13 +460,14 @@ export function workspace(root) {
     },'Refreshing schedules…');
     if (['schedule-run','schedule-toggle','schedule-delete'].includes(name)) {
       const schedule=state.schedules.find(item=>item.id===id);
-      if (!schedule || (name==='schedule-delete' && !window.confirm(`Delete the schedule for ${schedule.name}?`))) return;
+      if (!schedule || (name==='schedule-delete' && !window.confirm(`Delete the schedule for ${schedule.name}?${schedule.watch_role?' Files in its inbox will remain on disk.':''}`))) return;
       return job(async()=>{
-        if (name==='schedule-run') await api(endpoint('schedules',id,'/run'),{method:'POST'});
+        const checked=name==='schedule-run' ? await api(endpoint('schedules',id,'/run'),{method:'POST'}) : null;
         if (name==='schedule-toggle') await api(endpoint('schedules',id),{method:'PATCH',json:{enabled:!schedule.enabled}});
         if (name==='schedule-delete') await api(endpoint('schedules',id),{method:'DELETE'});
         state.schedules=await api('/api/schedules');
-        state.message=name==='schedule-run'?'Scheduled run finished.':name==='schedule-delete'?'Schedule deleted.':schedule.enabled?'Schedule paused.':'Schedule resumed.';
+        if (checked?.last_error) { state.error=checked.last_error; return; }
+        state.message=name==='schedule-run'?(checked.watch_note || 'Scheduled run finished.'):name==='schedule-delete'?'Schedule deleted.':schedule.enabled?'Schedule paused.':'Schedule resumed.';
       },'Updating schedule…');
     }
     if (name==='new') {
@@ -515,15 +547,58 @@ export function workspace(root) {
         showPanel('recording-panel');
       },'Loading example…');
     }
-    if (name==='local-review') return job(async()=>{
-      const inputs=requireFiles();
-      const frames=await sampleFrames(endpoint('recordings',state.recording.id,'/media'));
-      state.recordingReview=await api(endpoint('recordings',state.recording.id,'/local'),{
-        method:'POST',json:{inputs,frames},
-      });
-      state.message='Local review complete.';
-      showPanel('recording-panel');
-    },'Reading sampled frames with local Qwen…');
+    if (['read-point','local-review','rebuild-readings'].includes(name)) {
+      const video=document.getElementById('reference-video');
+      const point=name==='read-point'?video.currentTime:null;
+      const previous=state.recordingReview?.readings?.filter(item=>!item.skip) || [];
+      if (name==='local-review' && state.recordingReview?.dirty && !confirm('Replace your edited readings with a new scan?')) return;
+      return job(async()=>{
+        const inputs=requireFiles();
+        const request=(action,data)=>api(endpoint('recordings',state.recording.id,action),{
+          method:'POST',json:{inputs,...data},
+        });
+        let review;
+        if (name==='rebuild-readings') {
+          if (!previous.length) throw new Error('Keep at least one frame.');
+          review=await request('/propose',{readings:previous});
+        } else {
+          const frames=await sampleFrames(endpoint('recordings',state.recording.id,'/media'),point);
+          const url=endpoint('recordings',state.recording.id,'/progress');
+          const panel=document.getElementById('vision-progress');
+          let finished=false, timer, lastStatus;
+          const refresh=async()=>{
+            const info=await api(url).catch(()=>null);
+            if (finished || !panel?.isConnected) return;
+            if (info?.active && lastStatus!==JSON.stringify(info)) {
+              lastStatus=JSON.stringify(info);
+              panel.innerHTML=`<progress max="${Number(info.total)}" value="${Number(info.completed)}"></progress>
+                <span>${Number(info.completed)} of ${Number(info.total)} frames read</span>
+                ${info.stopping?'Stopping after this frame…':'<button class="button light" type="button">Stop after frame</button>'}`;
+              panel.querySelector('button')?.addEventListener('click',async event=>{
+                event.target.disabled=true;
+                await api(url,{method:'POST'}).catch(()=>{lastStatus=null;panel.textContent='Could not stop. Try again.';});
+              });
+            }
+            timer=setTimeout(refresh,1500);
+          };
+          timer=setTimeout(refresh,1000);
+          try {
+            review=await request('/local',{frames,model:state.visionModel});
+          } finally {
+            finished=true;
+            clearTimeout(timer);
+          }
+          if (point!==null && previous.length) {
+            const readings=mergeReading(previous,review.readings[0]);
+            review=await request('/propose',{readings});
+          }
+        }
+        state.recordingReview=review;
+        state.message=review.partial?'Partial review ready.':'Local review complete.';
+        showPanel('recording-panel');
+        if (point!==null) requestAnimationFrame(()=>{const v=document.getElementById('reference-video');if(v)v.currentTime=point;});
+      },name==='rebuild-readings'?'Rebuilding suggestion…':'Reading sampled frames with local Qwen…');
+    }
     if (name==='analyze-recording') return job(async()=>{
       const inputs=requireFiles();
       state.recordingReview=await api(endpoint('recordings',state.recording.id,'/analyze'),{
@@ -715,10 +790,19 @@ export function workspace(root) {
     if (input.id==='instruction') state.prompt=input.value;
     if (input.id==='workflow-name' && state.workflow) state.workflow.name=input.value;
     if (input.id==='schedule-interval') state.scheduleInterval=input.value;
+    if (input.id==='schedule-watch') state.scheduleWatchRole=input.value;
     if (input.id==='schedule-unit') state.scheduleUnit=input.value;
     if (input.id==='tolerance') state.tolerance=input.valueAsNumber || 0;
     if (input.id==='comparison-keys') state.comparisonKeys=input.value;
     if (input.id==='ordered') state.ordered=input.checked;
+    if (input.id==='vision-model') state.visionModel=input.value;
+    if (input.dataset.reading!==undefined || input.dataset.skip!==undefined) {
+      const review=state.recordingReview;
+      if (input.dataset.skip!==undefined) review.readings[input.dataset.skip].skip=input.checked;
+      else review.readings[input.dataset.reading][input.dataset.key]=input.value;
+      review.dirty=true;
+      root.querySelector('[data-action="recording-workflow"]')?.remove();
+    }
     if (input.id==='recording-consent') state.recordingConsent=input.checked;
   });
   root.addEventListener('change',event=>{
@@ -777,8 +861,14 @@ export function workspace(root) {
   const wantedDemo = new URLSearchParams(location.search).get('demo');
   job(async()=>{
     const [health,operations]=await Promise.all([api('/health'),api('/api/operations').catch(()=>({}))]);
+    state.inboxAvailable=health.inbox_available!==false;
+    state.pilot=Boolean(health.pilot);
+    state.retentionDays=health.retention_days;
     state.provider=health.provider;
-    state.localVision=(await api('/api/recordings/local').catch(()=>({}))).available;
+    const vision=await api('/api/recordings/local').catch(()=>({}));
+    state.visionModels=vision.models||[];
+    state.visionModel=state.visionModels[0];
+    state.localVision=Boolean(state.visionModel);
     state.operations=operations;
     if (wantedDemo) await demo(wantedDemo);
     else {

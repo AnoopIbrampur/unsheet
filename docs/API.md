@@ -65,3 +65,7 @@ Omit `expected_id` to run without a reference file. `tolerance` is an absolute n
 An input may contain `"column_mapping": {"transaction_id": "Transaction ID"}`. Keys are required workflow columns and values are actual source headers. Sources must be distinct. A file containing both the original and replacement header requires review. Execution applies the mapping before the first step for each input. The original sheet stays intact and the standalone script carries the same mapping.
 
 Local recording analysis uses `GET /api/recordings/local` for availability, `POST /api/recordings/example` for the synthetic data and video, and `POST /api/recordings/{id}/local` with one input binding and up to eight frames containing time in seconds and base64 JPEG image data.
+
+The availability response lists installed supported models. Optionally send `model` with a local scan. GET `/api/recordings/{id}/progress` shows the completed frame count. POST there to stop after the current frame. POST `inputs` and a time-ordered `readings` array to `/api/recordings/{id}/propose` to rebuild a draft offline. Each reading includes numeric `time` in seconds and strings `heading`, `subtitle` and `controls` of up to 500 characters each.
+
+On local systems supporting inboxes, set `watch_role` to an input role on schedule creation. See [inbox behavior](INBOX.md). The [private pilot](PRIVATE_BETA.md) uses a separate authenticated origin and disables local inboxes and Ollama.

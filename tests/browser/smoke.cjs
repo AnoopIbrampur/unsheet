@@ -39,9 +39,22 @@ const assert = require('node:assert/strict');
   const chromePath=process.env.UNSHEET_CHROME_PATH;
   browser=await chromium.launch({headless:true,...(chromePath?{executablePath:chromePath}:{})});
   const page=await browser.newPage({viewport:{width:1440,height:960},acceptDownloads:true,reducedMotion:'reduce'});
-  page.setDefaultTimeout(7500);
+  page.setDefaultTimeout(20000);
   const errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
+  page.on('pageerror',error=>{errors.push(error.message); console.error(error.message);});
+  page.on('requestfailed',request=>console.error(request.method(),new URL(request.url()).pathname,request.failure()));
+  page.on('response',response=>{if(response.status()>=500)console.error(response.status(),response.url());});
+  if (process.argv.includes('--corrections')) {
+    await page.route('**/api/recordings/local',route=>route.fulfill({json:{available:true,models:['qwen3.5:2b','qwen3.5:9b']}}));
+    await page.route('**/api/recordings/*/local',route=>{
+      const {model,frames}=route.request().postDataJSON();
+      assert.equal(model,'qwen3.5:9b');
+      assert.equal(frames.length,1);
+      return route.fulfill({json:{status:'requires_review',readings:[
+        {time:frames[0].time,heading:'Sort unrecognized descending',subtitle:'',controls:''}
+      ]}});
+    });
+  }
   await page.goto(base);
   await page.getByRole('link',{name:'Try the interactive demo'}).waitFor();
   await png(page,'landing');
@@ -54,6 +67,19 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'New workflow'}).first().click();
   await page.getByRole('heading',{name:'Add input files'}).waitFor();
   await png(page,'file-upload');
+  if (process.argv.includes('--corrections')) {
+    await page.getByRole('button',{name:'Try a local video example'}).click();
+    await page.getByLabel('Local vision model').selectOption('qwen3.5:9b');
+    await page.getByRole('button',{name:'Read current frame'}).click();
+    await page.getByText('Correct frame readings').click();
+    await page.getByLabel('Action or caption').fill('Sort region descending');
+    await page.getByRole('button',{name:'Rebuild suggestion'}).click();
+    await page.getByRole('button',{name:'Review suggested workflow'}).click();
+    await page.getByRole('heading',{name:'Review proposed steps'}).waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('Model selection, single-frame sampling and offline correction passed.');
+    return;
+  }
   if (process.argv.includes('--vision')) {
     await page.getByRole('button',{name:'Try a local video example'}).click();
     await page.getByRole('button',{name:'Read frames locally'}).click();

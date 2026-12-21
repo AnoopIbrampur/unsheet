@@ -248,9 +248,11 @@ class Store:
             db.execute("INSERT INTO recordings VALUES (?, ?, ?)", (recording["id"], encode(recording), source))
         return recording
 
-    def recording(self, recording_id):
+    def recording(self, recording_id, *, include_source=True):
         with self.connect() as db:
-            row = db.execute("SELECT metadata, source FROM recordings WHERE id=?", (recording_id,)).fetchone()
+            query = ("SELECT metadata, source FROM recordings WHERE id=?" if include_source else
+                     "SELECT metadata, NULL AS source FROM recordings WHERE id=?")
+            row = db.execute(query, (recording_id,)).fetchone()
             if row is None:
                 raise KeyError("Recording no longer exists.")
             return json.loads(row["metadata"]), row["source"]

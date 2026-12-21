@@ -156,13 +156,13 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError("The upload was interrupted.", 400)
         return data
 
-    def _body(self):
+    def _body(self, limit=MAX_JSON):
         if self.headers.get_content_type() != "application/json":
             raise RequestError("Send JSON for this action.", 415)
         try:
             def reject_constant(value):
                 raise ValueError(value)
-            value = json.loads(self._read(MAX_JSON), parse_constant=reject_constant)
+            value = json.loads(self._read(limit), parse_constant=reject_constant)
         except RequestError:
             raise
         except (ValueError, UnicodeError, RecursionError) as exc:
@@ -171,18 +171,25 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError("Send a JSON object for this action.", 400)
         return value
 
+    @property
+    def scheduler(self):
+        return self.server.scheduler
+
+    def _check_origin(self):
+        port = self.server.server_port
+        hosts = {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"}
+        host = self.headers.get("Host", "")
+        if host not in hosts:
+            raise RequestError("Open Unsheet using its localhost URL.", 403)
+        origin = self.headers.get("Origin")
+        if origin and origin != f"http://{host}":
+            raise RequestError("Requests must come from this Unsheet workspace.", 403)
+        if self.headers.get("Sec-Fetch-Site") == "cross-site" and self.command != "GET":
+            raise RequestError("Cross-site requests are disabled.", 403)
+
     def _call(self):
         try:
-            port = self.server.server_port
-            hosts = {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"}
-            host = self.headers.get("Host", "")
-            if host not in hosts:
-                raise RequestError("Open Unsheet using its localhost URL.", 403)
-            origin = self.headers.get("Origin")
-            if origin and origin != f"http://{host}":
-                raise RequestError("Requests must come from this Unsheet workspace.", 403)
-            if self.headers.get("Sec-Fetch-Site") == "cross-site" and self.command != "GET":
-                raise RequestError("Cross-site requests are disabled.", 403)
+            self._check_origin()
             url = urlsplit(self.path)
             query = parse_qs(url.query, max_num_fields=15)
             self._route(unquote(url.path), query)
@@ -203,11 +210,17 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self, path, query):
         method = self.command
         if method == "GET" and path == "/health":
-            self._json({"status": "ok", "provider": self.provider.name})
+            self._json({"status": "ok", "provider": self.provider.name,
+                        "inbox_available": os.environ.get("UNSHEET_DISABLE_INBOX") != "1"})
         elif method == "GET" and path == "/openapi.json":
             self._json(describe())
         elif method == "GET" and (path in {"/", "/app", "/app/"} or path.startswith("/assets/")):
             self._asset(path)
+        elif method == "GET" and path == "/demo.mp4":
+            tour = WEB.parent / "docs/media/unsheet-tour.mp4"
+            if not tour.is_file():
+                raise RequestError("Tour unavailable.", 404)
+            self._media(tour.read_bytes(), "video/mp4")
         elif method == "GET" and path == "/api/dashboard":
             self._json(self.store.dashboard())
         elif method == "GET" and path == "/api/templates":
@@ -321,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
         raise RequestError("Workflow action not found.", 404)
 
     def _schedules(self, path):
-        scheduler = self.server.scheduler
+        scheduler = self.scheduler
         if path == "/api/schedules":
             if self.command == "GET":
                 return self._json(scheduler.list())
@@ -402,7 +415,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _recordings(self, path, query):
         if self.command == "GET" and path == "/api/recordings/local":
-            return self._json({"available": local_vision.available()})
+            models = [name for name in (local_vision.MODEL, local_vision.LARGE_MODEL)
+                      if local_vision.available(name)]
+            return self._json({"available": bool(models), "models": models})
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
             entries = []
@@ -418,22 +433,27 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read(MAX_RECORDING)
             metadata = inspect_recording(name, data, query.get("duration", [None])[0])
             return self._json(self.store.add_recording(metadata, data), 201)
-        if match := re.fullmatch(r"/api/recordings/([a-f0-9]{32})(?:/(analyze|media|local))?", path):
+        if match := re.fullmatch(r"/api/recordings/([a-f0-9]{32})(?:/(analyze|media|local|propose|progress))?", path):
             recording_id, action = match.groups()
             if self.command == "DELETE" and not action:
                 self.store.delete_recording(recording_id)
                 return self._send(b"", "application/json", 204)
-            metadata, data = self.store.recording(recording_id)
+            if action == "progress" and self.command in ("GET", "POST"):
+                return self._json(local_vision.progress(recording_id, stop=self.command == "POST"))
+            metadata, data = self.store.recording(recording_id, include_source=action in ("analyze", "media"))
             if self.command == "GET" and not action:
                 return self._json(metadata)
             if self.command == "GET" and action == "media":
                 return self._media(data, metadata["content_type"])
             if self.command == "POST" and action == "local":
-                payload = json.loads(self._read(7_000_000))
-                if not isinstance(payload, dict):
-                    raise RequestError("Expected frame data.")
+                payload = self._body(7_000_000)
                 tables = self.store.tables(_bindings(payload.get("inputs")))
-                return self._json(local_vision.review(metadata, tables, payload.get("frames")))
+                return self._json(local_vision.review(metadata, tables, payload.get("frames"),
+                                                      payload.get("model", local_vision.MODEL)))
+            if self.command == "POST" and action == "propose":
+                payload = self._body()
+                tables = self.store.tables(_bindings(payload.get("inputs")))
+                return self._json(local_vision.propose(metadata, tables, payload.get("readings")))
             if self.command == "POST" and action == "analyze":
                 body = self._body()
                 tables = self.store.tables(_bindings(body.get("inputs")))
@@ -442,6 +462,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class WorkspaceServer(ThreadingHTTPServer):
+    # Browser module imports can arrive in a burst larger than the default queue.
+    request_queue_size = 64
+
     def __init__(self, port, store, provider):
         handler = partial(Handler, store=store, provider=provider)
         super().__init__(("127.0.0.1", port), handler)
