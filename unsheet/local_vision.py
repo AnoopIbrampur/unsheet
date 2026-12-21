@@ -8,11 +8,26 @@ import math
 import re
 from threading import Lock
 
-from .engine import WorkflowError, validate_workflow
+from .engine import WorkflowError, validate_workflow, AGGREGATION_ALIASES, AGGREGATIONS
+from .formulas import arithmetic
 from .providers import ProviderError, _next_columns, _one, _parse_clause, _slug, _value
 
 MODEL = "qwen3.5:2b"
+LARGE_MODEL = "qwen3.5:9b"
 BUSY = Lock()
+_PROGRESS = {}
+_PROGRESS_LOCK = Lock()
+
+
+def progress(recording_id, *, stop=False):
+    with _PROGRESS_LOCK:
+        state = _PROGRESS.get(recording_id)
+        if state is None:
+            return {"active": False}
+        if stop:
+            state["stopping"] = True
+        return state.copy()
+
 TEXT_FIELDS = ("heading", "subtitle", "controls")
 
 
@@ -29,17 +44,19 @@ def _call(path, body=None, timeout=2):
         connection.close()
 
 
-def available():
+def available(model=MODEL):
+    if model not in (MODEL, LARGE_MODEL):
+        return False
     try:
-        return any(item.get("name") == MODEL and "vision" in item.get("capabilities", [])
+        return any(item.get("name") == model and "vision" in item.get("capabilities", [])
                    and not item.get("remote_host") for item in _call("/api/tags", timeout=0.5)["models"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 
-def read_frame(image):
+def read_frame(image, model=MODEL, *, retry=False):
     result = _call("/api/chat", {
-        "model": MODEL, "think": False, "stream": False,
+        "model": model, "think": False, "stream": False,
         "options": {"temperature": 0, "num_predict": 160, "num_ctx": 4096},
         "messages": [{
             "role": "system",
@@ -48,15 +65,18 @@ def read_frame(image):
                        "Do not invent text or infer steps from table rows.",
         }, {
             "role": "user", "images": [image],
-            "content": "Copy the main heading and the subtitle exactly. For controls, copy any visible "
-                       "selected spreadsheet action, field, operator, and value from the active toolbar, "
-                       "menu, or dialog as newline-separated text. Preserve the labels and values. "
+            "content": ("Transcribe the dialog. Copy its title to heading, leave subtitle empty, and copy "
+                        "EVERY labeled field into controls, one Label: Value per line. Include the Column, "
+                        "Operator, Value, Order and Formula fields when visible. Never guess." if retry else
+                       "Copy the main heading and the subtitle exactly. For controls, copy any visible "
+                       "selected action, field, operator, value, group, function, new column and exact formula "
+                       "from the active toolbar, menu, or dialog as newline-separated text. Preserve the labels and values. "
                        "Ignore decoration, column headers, and data cells. Use an empty string for each "
-                       "field that has no readable evidence.",
+                       "field that has no readable evidence."),
         }],
         "format": {"type": "object", "properties": {field: {"type": "string"} for field in TEXT_FIELDS},
                    "required": list(TEXT_FIELDS), "additionalProperties": False},
-    }, timeout=45)
+    }, timeout=90)
     return json.loads(result["message"]["content"])
 
 
@@ -101,6 +121,25 @@ def _control_step(heading, evidence, columns):
             fields[key] = value
     action = _slug(fields.get("action") or heading)
     column = fields.get("column") or fields.get("field")
+    formula = fields.get("formula") or fields.get("expression")
+    target = fields.get("new column") or fields.get("output column")
+    if action in {"calculate", "calculated column", "add column", "new column", "formula", "create calculated column"}:
+        target = target or column
+    if target and formula:
+        return {"operation": "calculate", "column": target, "expression": arithmetic(formula, columns)}
+    if action in {"group by", "group rows", "summarize", "aggregate", "pivot table"}:
+        group = fields.get("group by") or fields.get("rows")
+        function = _slug(fields.get("function") or fields.get("summarize by") or "")
+        function = AGGREGATION_ALIASES.get(function, function)
+        column = column or fields.get("values")
+        if group and column and function in AGGREGATIONS:
+            source = _one(column, columns)
+            return {"operation": "group_by", "columns": [_one(group, columns)], "aggregations": [
+                {"column": source, "function": function, "alias": fields.get("alias") or f"{function}_{source}"}]}
+    if action in {"rename", "rename column"} and column and fields.get("new name"):
+        return {"operation": "rename", "mapping": {_one(column, columns): fields["new name"]}}
+    if action in {"fill missing", "fill blanks"} and column and fields.get("value"):
+        return {"operation": "fill_missing", "column": _one(column, columns), "value": _value(fields["value"])}
     if action in {"filter", "filter rows"}:
         comparisons = {
             "equals": "equals", "is": "equals", "does not equal": "not_equals",
@@ -108,12 +147,18 @@ def _control_step(heading, evidence, columns):
             "less than": "less_than", "contains": "contains", "is blank": "is_null",
             "is null": "is_null", "is not blank": "is_not_null", "is not null": "is_not_null",
         }
-        operator = comparisons.get(_slug(fields.get("operator") or fields.get("condition") or ""))
+        comparisons.update({"greater than or equal to": "greater_than_or_equal",
+                            "less than or equal to": "less_than_or_equal",
+                            "starts with": "starts_with", "ends with": "ends_with"})
+        raw = fields.get("operator") or fields.get("condition") or ""
+        operator = {"=": "equals", "!=": "not_equals", "<>": "not_equals", ">": "greater_than",
+                    "<": "less_than", ">=": "greater_than_or_equal", "<=": "less_than_or_equal"}.get(
+                        raw, comparisons.get(_slug(raw)))
         value = fields.get("value")
         if column and operator and (value or operator in {"is_null", "is_not_null"}):
             step = {"operation": "filter", "column": _one(column, columns), "operator": operator}
             if operator not in {"is_null", "is_not_null"}:
-                use_text = operator in {"contains"}
+                use_text = operator in {"contains", "starts_with", "ends_with"}
                 step["value"] = value if use_text else _value(value)
             return step
     if action in {"sort", "sort rows", "sort range"}:
@@ -143,7 +188,10 @@ def _caption_step(heading, subtitle, columns):
     if re.match(r"^sort\b", title, re.I) and not re.search(r"\b(ascending|descending|asc|desc)$", title, re.I):
         raise ProviderError("The sort direction is unclear.")
     title = re.sub(r"^total ", "sum ", title, flags=re.I)
-    return _parse_clause(title, columns)
+    step = _parse_clause(title, columns)
+    if step["operation"] == "calculate":
+        step["expression"] = arithmetic(step["expression"], columns)
+    return step
 
 
 def _interpret(heading, subtitle, controls, columns):
@@ -159,74 +207,122 @@ def _interpret(heading, subtitle, controls, columns):
     return caption
 
 
-def review(metadata, tables, frames):
+def _transcribe(frame, model):
+    heading, subtitle, controls = _extract_text(read_frame(frame["image"], model))
+    # Retry only empty dialogs. Never replace a partially read value with a guess.
+    if not subtitle and not controls and _slug(heading) in {
+        "filter", "filter rows", "sort", "sort range", "group by", "calculated column", "rename column",
+    }:
+        other, sub, fields = _extract_text(read_frame(frame["image"], model, retry=True))
+        if not other or _slug(other) == _slug(heading):
+            subtitle, controls = sub, fields
+    return dict(zip(TEXT_FIELDS, (heading, subtitle, controls)), time=frame["time"])
+
+
+def review(metadata, tables, frames, model=MODEL):
     frames = _validated_frames(frames, metadata["duration"])
     if len(tables) != 1:
         raise ProviderError("Use one source spreadsheet for local recording review.")
-    if not available():
-        raise ProviderError("Start Ollama with the local Qwen vision model and try again.")
+    if model not in (MODEL, LARGE_MODEL) or not available(model):
+        raise ProviderError("Start Ollama with the selected local Qwen vision model and try again.")
     if not BUSY.acquire(blocking=False):
         raise ProviderError("A local recording review is already running.")
-    observations, steps, ambiguities = [], [], []
-    role, table = next(iter(tables.items()))
-    source_columns = table["columns"]
-    columns = source_columns.copy()
-    previous_evidence = None
-    readable_frames = 0
+    readings = []
+    key = metadata.get("id")
+    with _PROGRESS_LOCK:
+        _PROGRESS[key] = {"active": True, "total": len(frames), "completed": 0, "stopping": False}
     try:
         for frame in frames:
-            time = frame["time"]
+            if progress(key)["stopping"]:
+                break
             try:
-                heading, subtitle, controls = _extract_text(read_frame(frame["image"]))
-                readable_frames += 1
-            except (KeyError, TypeError, json.JSONDecodeError, ProviderError) as exc:
-                ambiguities.append(f"{time:.1f}s · {exc}"[:500])
-                previous_evidence = None
-                continue
-            if not (heading or controls):
-                ambiguities.append(f"{time:.1f}s · No readable action label or controls.")
-                previous_evidence = None
-                continue
-            evidence = (heading, subtitle, controls)
-            if evidence == previous_evidence:
-                observations[-1]["timestamp_end"] = time
-                continue
-            previous_evidence = evidence
-            operation = None
-            try:
-                step = _interpret(heading, subtitle, controls, columns)
-                validated = validate_workflow({
-                    "name": "Recording draft",
-                    "inputs": [{"id": role, "required_columns": source_columns}],
-                    "steps": [step],
-                })
-                converted = _next_columns(columns, validated["steps"][0])
-                steps.append(step)
-                operation = step["operation"]
-                columns = converted
-            except (ProviderError, WorkflowError) as exc:
-                ambiguities.append(f"{time:.1f}s · {exc}"[:500])
-            observations.append({
-                "timestamp_start": time, "timestamp_end": time,
-                "observed_action": heading or "Visible spreadsheet controls",
-                "evidence": "\n".join(value for value in (subtitle, controls) if value),
-                "proposed_operation": operation, "requires_confirmation": True,
-            })
-    except OSError as exc:
-        raise ProviderError("Local analysis could not finish. Check Ollama or use manual review.") from exc
+                readings.append(_transcribe(frame, model))
+            except (KeyError, TypeError, ValueError, OSError):
+                readings.append(dict.fromkeys(TEXT_FIELDS, "") | {"time": frame["time"]})
+            with _PROGRESS_LOCK:
+                _PROGRESS[key]["completed"] += 1
     finally:
+        with _PROGRESS_LOCK:
+            _PROGRESS.pop(key, None)
         BUSY.release()
+    if not readings:
+        raise ProviderError("Review stopped before the first frame.")
+    result = propose(metadata, tables, readings, model=model)
+    if len(readings) < len(frames):
+        result["partial"] = True
+        result["message"] = f"Stopped after {len(readings)} of {len(frames)} frames. " + result["message"]
+    return result
+
+
+def propose(metadata, tables, readings, *, model=None):
+    """Rebuild from timestamped observations, including explicit user corrections."""
+    if len(tables) != 1 or not isinstance(readings, list) or not 1 <= len(readings) <= 32:
+        raise ProviderError("Use one spreadsheet and 1–32 readings.")
+    role, table = next(iter(tables.items()))
+    source = table["columns"]
+    columns = source.copy()
+    observations, steps, ambiguities = [], [], []
+    previous_time, previous_evidence, previous_step = -1, None, None
+    readable = 0
+    for item in readings:
+        time = item.get("time") if isinstance(item, dict) else None
+        if type(time) not in (int, float) or not previous_time < time <= metadata["duration"] + 0.05 or time < 0:
+            raise ProviderError("Readings must be in timestamp order within the recording.")
+        previous_time = time
+        evidence = _extract_text(item)
+        if any(len(item[key]) > 500 for key in TEXT_FIELDS):
+            raise ProviderError("Each evidence field is limited to 500 characters.")
+        heading, subtitle, controls = evidence
+        if any(evidence):
+            readable += 1
+        if evidence == previous_evidence:
+            observations[-1]["timestamp_end"] = time
+            continue
+        previous_evidence = evidence
+        operation = None
+        try:
+            if not (heading or controls):
+                raise ProviderError("No readable action label or controls. Check this frame.")
+            step = _interpret(heading, subtitle, controls, columns)
+            checked = validate_workflow({
+                "name": "Recording draft", "inputs": [{"id": role, "required_columns": source}],
+                "steps": [step],
+            })["steps"][0]
+            converted = _next_columns(columns, checked)
+            if not converted or len(set(converted)) != len(converted):
+                raise ProviderError("This action would leave empty or duplicate column names.")
+            operation = checked["operation"]
+            if checked != previous_step:
+                steps.append(checked)
+                columns = converted
+            else:
+                ambiguities.append(f"{time:.1f}s · Repeated action merged. Check whether it should run twice.")
+            previous_step = checked
+        except (WorkflowError, ProviderError) as exc:
+            previous_step = None
+            ambiguities.append(f"{time:.1f}s · {exc}"[:500])
+        observations.append({
+            "timestamp_start": time, "timestamp_end": time,
+            "observed_action": heading or "Visible spreadsheet controls",
+            "evidence": "\n".join(value for value in (subtitle, controls) if value),
+            "proposed_operation": operation, "requires_confirmation": True,
+        })
     workflow = None
     if steps:
+        assumptions = ["Confirm the proposed operations against the recording before running."]
+        if any(step["operation"] == "calculate" for step in steps):
+            assumptions.append("Check each formula. Cell letters use the current column order starting at A, "
+                               "with one header row. Arithmetic applies to every data row.")
         workflow = validate_workflow({
-            "name": "Recording draft", "summary": "Steps inferred from readable spreadsheet labels and controls.",
-            "inputs": [{"id": role, "required_columns": source_columns}],
-            "steps": steps, "assumptions": ["Confirm the proposed operations against the recording before running."],
+            "name": "Recording draft", "summary": "Steps inferred from spreadsheet labels and controls.",
+            "inputs": [{"id": role, "required_columns": source}],
+            "steps": steps, "assumptions": assumptions,
             "warnings": ambiguities, "expected_output_schema": columns,
         })
+    prefix = f"Local Qwen ({model.split(':')[-1]}) read" if model else "Reviewed evidence covered"
     return {
         "status": "requires_review", "workflow": workflow, "observations": observations,
-        "ambiguities": ambiguities,
-        "message": f"Local Qwen read {readable_frames} of {len(frames)} sampled frames and proposed {len(steps)} steps. "
+        "readings": readings, "ambiguities": ambiguities,
+        "message": f"{prefix} {readable} of {len(readings)} sampled frames and proposed {len(steps)} steps. "
                    "Review the timestamps for missed actions. Audio and written instructions were excluded.",
     }

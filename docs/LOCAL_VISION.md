@@ -20,3 +20,25 @@ From the repository root with the browser test dependencies installed and Ollama
 python3 -m unittest discover -s tests -p 'test_local_vision.py' -v
 node tests/browser/smoke.cjs --vision
 ```
+
+## Review a formula and correct a missed action
+
+The model selector offers installed local Qwen 3.5 2B and 9B vision models. Try 2B first. A full scan retries an empty dialog once. **Stop after frame** keeps completed readings. **Read current frame** samples the paused video and inserts the new evidence in time order, replacing a reading within 0.05 seconds. A full scan replaces the previous readings. Keep up to 32 readings by skipping irrelevant frames and rebuilding.
+
+Under **Correct frame readings**, fix any misread labels, values or formulas. For example, use the heading `Calculated column` with these controls on separate lines.
+
+```text
+New column: Total
+Formula: =B2*C2
+```
+
+**Rebuild suggestion** reparses those texts locally without another model call. Select **Review suggested workflow** to copy the new suggestion into the editor. An existing editor draft is separate until this action. The parser resolves cell letters against the current column order and treats row 1 as the header. Check for hidden or shifted columns, incomplete steps and a missing fill-down action. A formula becomes a rule for every row. Relative references must share one data row. Structured references such as `[@Units]*[@[Unit Price]]` also work. Functions, ranges, fixed rows and cross-sheet references need manual review. Only arithmetic accepted by the transformation engine can run.
+
+The browser evaluation creates an original four-dialog clip in memory, reads it through the production sampler and model, checks the operation order and compares every output cell. Run from the checkout with Chrome and the browser test dependencies available.
+
+```sh
+node tests/browser/formulas.cjs
+npm test --prefix tests/browser -- --corrections
+```
+
+On the development Mac, 2B recovered the filter on retry, calculated Total, grouped by Region and sorted by sum_Total. West 40 and North 30 matched the independent reference. One duplicate filter frame was still flagged as incomplete. 9B transcribed the four actions on the same synthetic scenario. The correction test simulates a bad model reading and uses the real rebuild endpoint. These examples do not measure accuracy on arbitrary recordings.

@@ -41,7 +41,7 @@ function score(segment) {
   return segment.change * (1 + Math.log1p(segment.last - segment.first));
 }
 
-export async function sampleFrames(source) {
+export async function sampleFrames(source, point=null) {
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
@@ -87,7 +87,7 @@ export async function sampleFrames(source) {
     const thumb = canvas(Math.max(1, Math.round(video.videoWidth*thumbScale)),
       Math.max(1, Math.round(video.videoHeight*thumbScale)));
     const probeContext = thumb.getContext('2d', {willReadFrequently: true});
-    const count = Math.min(MAX_PROBES, Math.max(1, Math.ceil(video.duration/0.35)));
+    const count = point !== null ? 0 : Math.min(MAX_PROBES, Math.max(1, Math.ceil(video.duration/0.35)));
     const probes = [];
     for (let i = 0; i < count; i++) {
       const time = video.duration * (i+0.5)/count;
@@ -96,7 +96,7 @@ export async function sampleFrames(source) {
       probes.push({time, pixels: probeContext.getImageData(0, 0, thumb.width, thumb.height).data});
     }
     const frames = [];
-    for (const time of selectFrameTimes(probes)) {
+    for (const time of point !== null ? [point] : selectFrameTimes(probes)) {
       await seek(time);
       imageContext.drawImage(video, 0, 0, image.width, image.height);
       frames.push({time, image:image.toDataURL('image/jpeg',0.86).split(',')[1]});
