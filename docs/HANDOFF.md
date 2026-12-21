@@ -9,6 +9,8 @@
 
 To try the recording path, upload [the synthetic MP4](media/sales-recording.mp4) under **Reference screen recording**. It shows a short, original spreadsheet walkthrough. The local provider offers playback and manual review. For local timestamped proposals, follow the Qwen example in the README.
 
+See the [captioned walkthrough](media/unsheet-tour.mp4), [local video correction guide](LOCAL_VISION.md) and [pilot plan](PILOT.md). No API key is needed to run the installed local vision models.
+
 ## What shipped
 
 - A landing page with a computed interactive pipeline preview and a local dashboard backed by persisted workflow and run counts.
@@ -26,7 +28,7 @@ On rerun, match changed source headers to required columns in the draft. Save th
 
 ## Automation tools
 
-**Schedules** repeats a saved version with the selected uploaded files while the server runs. Use **Run now** to test a schedule immediately. Opening a successful run exposes the standalone Python script, a DuckDB query where supported, and a portable ZIP. The ZIP includes validation details and excludes the original spreadsheets. The CLI accepts the same JSON workflow with `python3 -m unsheet run`.
+**Schedules** repeats a saved version with fixed files or a [watched inbox](INBOX.md) while the server runs. [Google imports](GOOGLE_SYNC.md) are optional. Use **Run now** to test a schedule immediately. Opening a successful run exposes the standalone Python script, a DuckDB query where supported, and a portable ZIP. The ZIP includes validation details and excludes the original spreadsheets. The CLI accepts the same JSON workflow with `python3 -m unsheet run`.
 
 ## Verification
 
@@ -47,7 +49,7 @@ A private, single-user browser preview runs only on the Mac's loopback address. 
 - The local demo and validation require no credentials.
 - Live OpenAI text and recording analysis require `OPENAI_API_KEY`, an authorized budget, and access to the configured model. No live OpenAI requests were used during development.
 - Live extraction accuracy and failure modes remain unverified. MOV and WebM can be reviewed locally. The optional video adapter currently expects MP4.
-- The app supports local recurring runs and compatible DuckDB SQL exports. Authentication, tenancy and cloud hosting remain future work. Keep it on the local machine. See [security](../SECURITY.md) and [known limitations](KNOWN_LIMITATIONS.md).
+- The app supports local recurring runs and compatible DuckDB SQL exports. The separate [pilot](PRIVATE_BETA.md) uses operator-issued client certificates and isolated databases. No public service has been deployed. Keep it on the local machine. See [security](../SECURITY.md) and [known limitations](KNOWN_LIMITATIONS.md).
 - No license has been selected. Choose a license before any planned open-source release. The local default requires no other founder action.
 
 ## WHAT I WOULD BUILD NEXT
@@ -56,7 +58,7 @@ A private, single-user browser preview runs only on the Mac's loopback address. 
 2. Benchmark the live video adapter on those recordings and measure whether users can fix the uncertain steps without replaying the whole recording.
 3. Extend the reviewed column mapping flow with type-change detection and a preview of changed values.
 4. Compare outputs across two runs in addition to comparing their definitions.
-5. Extend schedules with reviewed source refresh, retention limits and visible retry history.
+5. Add Google sign-in and token refresh, source history and retry controls.
 
 For the first customer validation, recruit three operations analysts who manually reconcile exports or produce weekly reports. Ask each to provide two consecutive runs using synthetic or approved, redacted data. Watch them create the first workflow and rerun it on the second file. Track time to approved output, corrections required, discrepancies against their existing process, and whether they choose to reuse it the following week.
 

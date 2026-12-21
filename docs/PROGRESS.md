@@ -14,6 +14,11 @@
 - [ ] Evaluate live recording understanding once an API project and spending are authorized.
 - [x] Add reviewed column mappings, independent template copies, version comparisons and per-step lineage with measured timing.
 - [x] Verify local recurring schedules, DuckDB parity for all four demos, CLI and ZIP exports.
-- [ ] Evaluate hosted authentication and automatic refresh of data sources in subsequent work.
+- [x] Add certificate-authenticated private workspaces and test HTTPS isolation.
+- [x] Add scheduled local inbox refresh and a one-shot Google connector with offline tests.
+- [x] Evaluate relative spreadsheet formulas, retry missing controls and allow frame corrections.
+- [x] Add a captioned product tour, onboarding, a pilot plan and sandbox subscription tests.
+- [ ] Obtain consented real-world samples and validate a second export with a pilot participant.
+- [ ] Verify live Google imports and test-mode checkout with separate sandbox credentials.
 
 - [x] Verified actual local Qwen frame transcription, editable proposals, execution and reference parity in Chrome using the synthetic video.

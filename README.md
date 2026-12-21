@@ -39,11 +39,15 @@ The four [synthetic examples](examples/) cover sales reporting, customer reconci
 
 [Landing](docs/screenshots/landing.png) · [Workflow review](docs/screenshots/workflow-editor.png) · [Validation](docs/screenshots/validation.png) · [Mobile](docs/screenshots/mobile-builder.png)
 
+## Explore the pilot
+
+Watch the [44-second captioned walkthrough](docs/media/unsheet-tour.mp4) or open [the local tour](http://127.0.0.1:8765/#tour). For a supervised evaluation, see the [customer pilot and subscription rehearsal](docs/PILOT.md) and [isolated HTTPS setup](docs/PRIVATE_BETA.md).
+
 ## Try local video analysis without an API key
 
 With Ollama running on 127.0.0.1:11434 and the local `qwen3.5:2b` vision model installed, open **New workflow → Try a local video example → Read frames locally**. Review the timestamp evidence, select **Review suggested workflow**, then **Run workflow**. The six-row sample should produce West 220, Northeast 220 and Midwest 114. The example uses the same recording path as a user upload.
 
-This experimental path sends up to eight JPEG frames through the local server to Ollama. It transcribes visible English operation titles and subtitles. Supported instructions are matched to a single sheet by the local parser. Review every proposal. Short actions, speech, and uncaptioned gestures can be missed. Written instructions are handled separately through **Generate workflow**. Run `npm test --prefix tests/browser -- --vision` with a supported Chrome installation for a live local check.
+This experimental path sends up to eight JPEG frames through the local server to Ollama. It reads visible English operation titles, dialogs and same-row arithmetic. You can select 9B if installed, resample a paused frame or [correct the readings](docs/LOCAL_VISION.md) without a second model call. Supported instructions are matched to a single sheet by the local parser. Review every proposal. Short actions, speech, and uncaptioned gestures can be missed. Written instructions are handled separately through **Generate workflow**. Run `npm test --prefix tests/browser -- --vision` with a supported Chrome installation for a live local check.
 
 ## Reusing a report when the export changes
 
@@ -55,7 +59,7 @@ Open **Templates** to create a separate workflow from any saved definition. The 
 
 ## Schedule a recurring run
 
-Save a workflow and bind its inputs. Open **Schedule this workflow**, choose an interval and select **Create schedule**. The workspace pins the saved version and the chosen file IDs. Replacing a file on your desktop does not update the uploaded copy. In **Schedules**, inspect the last result, run immediately, pause, resume or delete. Keep the local server running for automatic execution.
+Save a workflow and bind its inputs. Open **Schedule this workflow**, choose an interval and select **Create schedule**. The workspace pins the saved version and defaults to fixed file IDs. Use [Watch a folder](docs/INBOX.md) for new exports or feed a folder with the optional [Google import command](docs/GOOGLE_SYNC.md). Replacing a file on your desktop does not update the uploaded copy. In **Schedules**, inspect the last result, run immediately, pause, resume or delete. Keep the local server running for automatic execution.
 
 ## Export and run outside the workspace
 
@@ -133,6 +137,6 @@ The optional SDK contract tests run when `requirements-openai.txt` is installed 
 
 ## Privacy and roadmap
 
-Unsheet is a single-user local MVP. Keep the server on your machine. See [security](SECURITY.md) for limits, data handling, and reporting, and [known limitations](docs/KNOWN_LIMITATIONS.md) for feature boundaries.
+The default server is a single-user local MVP. Keep the server on your machine. See [security](SECURITY.md) for limits, data handling, and reporting, and [known limitations](docs/KNOWN_LIMITATIONS.md) for feature boundaries.
 
-The next product milestone is repeatable recording-to-workflow evaluation across spreadsheet tools and real-world task variations, followed by recurring inputs from approved data sources. See [handoff](docs/HANDOFF.md) for the demo and recommended sprint.
+The next product milestone is repeatable recording-to-workflow evaluation across spreadsheet tools and real-world task variations, followed by a supervised two-export customer pilot. See [handoff](docs/HANDOFF.md) for the demo and recommended sprint.
