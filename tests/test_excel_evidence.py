@@ -35,7 +35,7 @@ SORT = [box("Sort On", .3, .1), box("Order", .5, .1), box("Sort by", .1, .2),
 
 class EvidenceTests(unittest.TestCase):
     def scan(self, images, start=1, prior=None):
-        with patch.object(mac_vision, "reader", return_value=nullcontext(lambda _: next(stream))):
+        with patch.object(mac_vision, "reader", return_value=nullcontext(lambda _, enlarge=False: [] if enlarge else next(stream))):
             stream = iter(images)
             return local_vision.review(META, TABLES, frames(len(images), start), mac_vision.MODEL, prior)
 
@@ -83,3 +83,64 @@ class EvidenceTests(unittest.TestCase):
             self.scan([[]]*25)
         with self.assertRaises(ProviderError):
             local_vision.review(META, TABLES, frames(9))
+
+    def test_stable_three_level_sort(self):
+        def level(y, label, name, order):
+            return [box(label,.05,y), box(name,.2,y), box("Values",.3,y), box(order,.5,y)]
+        lines = SORT[:2] + level(.2,"Sort by","Region","A to Z") + level(.3,"Then by","Units","Descending")
+        lines += level(.4,"Then by","Price","Largest to Smallest")
+        table = {"columns":SOURCE, "rows":[["West",9,20,"Open"], ["East",2,8,"Open"],
+                 ["East",3,1,"Open"], ["East",2,20,"Open"]]}
+        result = local_vision.propose(META, {"orders":table}, [excel_evidence.extract(lines, SOURCE) | {"time":1}])
+        steps = result["workflow"]["steps"]
+        self.assertEqual([s["columns"] for s in steps], [["Units","Price"], ["Region"]])
+        self.assertEqual(execute(result["workflow"], {"orders":table})["output"]["rows"],
+                         [table["rows"][i] for i in [2,3,1,0]])
+        self.assertFalse(excel_evidence.extract(lines[:-1], SOURCE)["controls"])
+
+    def test_changing_dialog_and_formula_edits(self):
+        def total(t, expr):
+            return {"time":t,"heading":"Calculated column","subtitle":"","controls":"New column: Total\nFormula: "+expr}
+        def only(t, value):
+            return {"time":t,"heading":"Filter rows","subtitle":"",
+                    "controls":"Column: Status\nOperator: equals\nValue: "+value}
+        def draft(*items):
+            return local_vision.propose(META,TABLES,list(items))
+        first = total(1,"=B2*C2")
+        same = draft(first, only(2,"Open"), total(3,"=B3*C3"))
+        self.assertEqual(len(same["workflow"]["steps"]), 2)
+        self.assertTrue(same["observations"][-1]["repeated_formula"])
+        for items in [(first, only(2,"Open"), total(3,"=B2*C2*2")),
+                      (only(1,"Open"),only(2,"Closed")), (first,total(2,"=B2*"))]:
+            result = draft(*items)
+            self.assertIsNone(result["workflow"])
+            self.assertTrue(result["ambiguities"])
+        self.assertIn("No rows",draft(only(1,"Pending"))["ambiguities"][0])
+
+    def test_filter_before_arithmetic_and_preview_warnings(self):
+        table = {"columns":SOURCE, "rows":[["West",1,0,"Open"],["East",4,None,"Closed"]]}
+        readings = [{"time":1,"heading":"Filter rows","subtitle":"",
+                     "controls":"Column: Status\nOperator: equals\nValue: Open"},
+                    {"time":2,"heading":"Calculated column","subtitle":"",
+                     "controls":"New column: Ratio\nFormula: =B2/C2"}]
+        result = local_vision.propose(META,{"orders":table},readings)
+        self.assertEqual(len(result["workflow"]["steps"]),2)
+        self.assertEqual(result["observations"][0]["rows_after"],1)
+        self.assertIn("Division by zero",result["ambiguities"][0])
+        self.assertEqual(len(table["rows"]),2)
+        self.assertIsNone(local_vision.propose(META,{"orders":table},readings[1:])["workflow"])
+
+    def test_second_pass_preserves_filter_value(self):
+        popup = [box("Status", .4, .02), box("Sort", .03, .06), box("Filter", .03, .24),
+                 box("Equals", .1, .35), box("Open", .62, .35), box("And", .2, .41),
+                 box("Or", .4, .41), box("Choose One", .1, .47)]
+        unclear = popup[1:] + [box("Status", .02, .01)]
+        for changed in [True, False]:
+            def read(_, *, enlarge=False):
+                if not enlarge:
+                    return unclear
+                return popup[:4]+[box("Closed",.62,.35)]+popup[5:] if changed else popup
+
+            with patch.object(mac_vision, "reader", return_value=nullcontext(read)):
+                result = local_vision.review(META,TABLES,frames(1),mac_vision.MODEL)
+            self.assertEqual(result["workflow"] is None, changed)

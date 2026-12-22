@@ -1,4 +1,4 @@
-"""Local-only recording review via an installed Ollama vision model."""
+"""Local-only recording review with Apple Vision or Ollama."""
 
 from contextlib import nullcontext
 import time as clock
@@ -10,7 +10,8 @@ import math
 import re
 from threading import Lock
 
-from .engine import WorkflowError, validate_workflow, AGGREGATION_ALIASES, AGGREGATIONS
+from .engine import (Context, REGISTRY, MAX_STEPS, WorkflowError, compare, validate_workflow,
+                     AGGREGATION_ALIASES, AGGREGATIONS)
 from .formulas import formula_step
 from . import mac_vision, excel_evidence
 from .providers import ProviderError, _next_columns, _one, _parse_clause, _slug, _value
@@ -210,6 +211,46 @@ def _interpret(heading, subtitle, controls, columns, table=None):
     return caption
 
 
+def _actions(evidence, columns, table):
+    heading, subtitle, controls = evidence
+    if _slug(heading) != "sort levels":
+        return [_interpret(heading, subtitle, controls, columns, table)]
+    lines = controls.splitlines()
+    if len(lines) not in range(4, 13, 2):
+        raise ProviderError("Check every sort level and direction.")
+    levels = []
+    for n in range(0, len(lines), 2):
+        index = n // 2 + 1
+        column, order = lines[n:n+2]
+        if not column.startswith(f"Column {index}:") or not order.startswith(f"Order {index}:"):
+            raise ProviderError("Check the numbering of the sort levels.")
+        pair = f"Column: {column.partition(':')[2]}\nOrder: {order.partition(':')[2]}"
+        level = _control_step("sort", pair, columns)
+        if not level or any(prev["columns"] == level["columns"] for prev in levels):
+            raise ProviderError("Check for repeated columns or an unreadable sort direction.")
+        levels.append(level)
+    # The engine's stable sorts preserve ties. Apply the least significant
+    # level first and combine adjacent levels with the same direction.
+    groups = []
+    for level in levels:
+        if groups and groups[-1]["descending"] == level["descending"]:
+            groups[-1]["columns"].extend(level["columns"])
+        else:
+            groups.append(level)
+    return groups[::-1]
+
+
+def _preview(table, steps, role):
+    """Apply validated registry steps in memory without saving a run or exporting."""
+    context = Context({role: table}, [])
+    before = len(table["rows"])
+    for step in steps:
+        table = REGISTRY[step["operation"]].apply(table, step, context)
+    if before and not table["rows"]:
+        context.warnings.append("No rows remain. Check the comparison and value.")
+    return table, context.warnings
+
+
 def _transcribe(frame, model):
     heading, subtitle, controls = _extract_text(read_frame(frame["image"], model))
     # Retry only empty dialogs. Never replace a partially read value with a guess.
@@ -222,7 +263,7 @@ def _transcribe(frame, model):
     return dict(zip(TEXT_FIELDS, (heading, subtitle, controls)), time=frame["time"])
 
 
-def review(metadata, tables, frames, model=MODEL, prior=None):
+def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None):
     started = clock.monotonic()
     native = model == mac_vision.MODEL
     frames = _validated_frames(frames, metadata["duration"], 24 if native else 8)
@@ -255,6 +296,14 @@ def review(metadata, tables, frames, model=MODEL, prior=None):
                 if native:
                     lines = reader(frame["image"])
                     reading = excel_evidence.extract(lines, columns)
+                    # Retry only unresolved controls. A different dialog in the
+                    # enlarged image cannot replace the original evidence.
+                    retry = {"Check filter column": "Filter rows",
+                             "Check formula bar": "Calculated column"}.get(reading["heading"])
+                    if retry:
+                        closer = excel_evidence.extract(reader(frame["image"], enlarge=True), columns)
+                        if closer["heading"] == retry and excel_evidence.consistent(reading, closer, lines):
+                            reading = closer
                     readings.append(reading | {"time": frame["time"]})
                     try:
                         step = _interpret(*_extract_text(reading), columns)
@@ -276,7 +325,9 @@ def review(metadata, tables, frames, model=MODEL, prior=None):
         BUSY.release()
     if not readings:
         raise ProviderError("Review stopped before the first frame.")
-    result = propose(metadata, tables, readings, model=model, initial_columns=columns_at_start)
+    result = propose(metadata, tables, readings, model=model,
+                     initial_columns=columns_at_start if prior else None,
+                     reference=reference if len(readings) == len(frames) and not prior else None)
     if prior:
         # A fragment can reference columns created earlier. It must be merged
         # with the other readings before it can become an executable workflow.
@@ -290,7 +341,33 @@ def review(metadata, tables, frames, model=MODEL, prior=None):
     return result
 
 
-def propose(metadata, tables, readings, *, model=None, initial_columns=None):
+def _reference_check(current, reference):
+    """Return a summary only. Never copy cell values into the recording review."""
+    try:
+        report = compare(current, **reference)
+    except WorkflowError as exc:
+        return {"matched": None, "message": f"Could not check the reference. {exc}"}
+    if report["matched"]:
+        message = f"Draft matches the reference under your comparison settings ({report['output_rows']:,} rows)."
+    else:
+        details = []
+        for key, label in (("missing_columns", "Missing columns"), ("extra_columns", "Unexpected columns")):
+            if report[key]:
+                details.append(label + " include " + ", ".join(report[key][:4])[:180] + ".")
+        if report["output_rows"] != report["expected_rows"]:
+            details.append(f"Expected {report['expected_rows']:,} rows and found {report['output_rows']:,}.")
+        elif report["missing_rows"] or report["extra_rows"]:
+            details.append(f"{report['missing_rows']:,} missing and {report['extra_rows']:,} unexpected rows.")
+        if report["examples"]:
+            first = report["examples"][0]
+            where = "First differing record" if report["keys"] else f"Data row {first['location']}"
+            names = ", ".join(diff["column"] for diff in first["differences"][:4])
+            details.append(f"{where} differs in {names[:180]}.")
+        message = "Draft differs from the reference. " + " ".join(details)
+    return {"matched": report["matched"], "message": message}
+
+
+def propose(metadata, tables, readings, *, model=None, initial_columns=None, reference=None):
     """Rebuild from timestamped observations, including explicit user corrections."""
     if len(tables) != 1 or not isinstance(readings, list) or not 1 <= len(readings) <= 32:
         raise ProviderError("Use one spreadsheet and 1–32 readings.")
@@ -299,6 +376,9 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None):
     columns = (initial_columns or source).copy()
     observations, steps, ambiguities = [], [], []
     previous_time, previous_evidence, previous_step = -1, None, None
+    current = None if initial_columns else table
+    formulas, filters = {}, {}
+    blocked = False
     readable = 0
     for item in readings:
         time = item.get("time") if isinstance(item, dict) else None
@@ -316,35 +396,79 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None):
             continue
         previous_evidence = evidence
         operation = None
+        preview = {}
         try:
             if not (heading or controls):
                 raise ProviderError("No readable action label or controls. Check this frame.")
-            step = _interpret(heading, subtitle, controls, columns, table)
+            if _slug(heading) in {"check formula bar", "check filter column", "review filter settings", "review sort settings"}:
+                raise ProviderError(subtitle or "Unclear controls. Correct the reading or skip this frame.")
+            actions = _actions(evidence, columns, current)
             checked = validate_workflow({
                 "name": "Recording draft", "inputs": [{"id": role, "required_columns": source}],
-                "steps": [step],
-            })["steps"][0]
-            converted = _next_columns(columns, checked)
+                "steps": actions,
+            })["steps"]
+            converted = _next_columns(columns, checked[0])
             if not converted or len(set(converted)) != len(converted):
                 raise ProviderError("This action would leave empty or duplicate column names.")
-            operation = checked["operation"]
-            if checked != previous_step:
-                steps.append(checked)
-                columns = converted
-            else:
+            operation = checked[0]["operation"]
+            is_formula = operation in ("calculate", "conditional")
+            target = checked[0].get("column")
+            if operation == "filter" and target in filters and filters[target][0] != checked:
+                blocked = True
+                raise ProviderError(f"Filter for {target!r} changed since {filters[target][1]:.1f}s. "
+                                    "Check which setting was applied and skip the other reading.")
+            if is_formula and target in formulas:
+                old, when = formulas[target]
+                if old != checked:
+                    blocked = True
+                    raise ProviderError(f"Different formulas for {target!r} at {when:.1f}s and {time:.1f}s. "
+                                        "Skip the obsolete reading or correct it and rebuild.")
+                preview["repeated_formula"] = True
+            elif checked == previous_step:
                 ambiguities.append(f"{time:.1f}s · Repeated action merged. Check whether it should run twice.")
+            else:
+                if len(steps) + len(checked) > MAX_STEPS:
+                    raise ProviderError("Split this recording into shorter workflows.")
+                if current is not None:
+                    before = len(current["rows"])
+                    try:
+                        current, warnings = _preview(current, checked, role)
+                    except (ArithmeticError, WorkflowError) as exc:
+                        blocked = True
+                        raise ProviderError(f"Local check failed. {exc}") from exc
+                    preview.update(rows_before=before, rows_after=len(current["rows"]))
+                    for warning in warnings:
+                        ambiguities.append(f"{time:.1f}s · {warning}"[:500])
+                if is_formula:
+                    formulas[target] = checked, time
+                elif operation == "filter":
+                    filters[target] = checked, time
+                elif operation == "group_by":
+                    formulas.clear()
+                    filters.clear()
+                elif operation in {"rename", "select", "drop"}:
+                    for history in (formulas, filters):
+                        for key in list(history):
+                            if key not in converted:
+                                del history[key]
+                steps.extend(checked)
+                columns = converted
             previous_step = checked
         except (WorkflowError, ProviderError) as exc:
-            previous_step = None
+            operation = previous_step = None
+            if _slug(heading) in {"check formula bar", "check filter column", "review filter settings", "review sort settings",
+                                  "sort levels", "calculated column"}:
+                blocked = True
             ambiguities.append(f"{time:.1f}s · {exc}"[:500])
         observations.append({
+            **preview,
             "timestamp_start": time, "timestamp_end": time,
             "observed_action": heading or "Visible spreadsheet controls",
             "evidence": "\n".join(value for value in (subtitle, controls) if value),
             "proposed_operation": operation, "requires_confirmation": True,
         })
     workflow = None
-    if steps:
+    if steps and not blocked:
         assumptions = ["Confirm the proposed operations against the recording before running."]
         if any(step["operation"] in ("calculate", "conditional") for step in steps):
             assumptions.append("Check each formula. Cell letters use the current column order starting at A, "
@@ -353,12 +477,18 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None):
             "name": "Recording draft", "summary": "Steps inferred from spreadsheet labels and controls.",
             "inputs": [{"id": role, "required_columns": source}],
             "steps": steps, "assumptions": assumptions,
-            "warnings": ambiguities, "expected_output_schema": columns,
+            "warnings": ambiguities[:40], "expected_output_schema": columns,
         })
     prefix = f"Local Qwen ({model.split(':')[-1]}) read" if model else "Reviewed evidence covered"
     if model == mac_vision.MODEL:
         prefix = "Apple Vision read"
+    if blocked:
+        prefix = "Resolve the flagged readings and rebuild before running. " + prefix
+    check = {}
+    if reference and workflow and current is not None:
+        check["reference_check"] = _reference_check(current, reference)
     return {
+        **check,
         "status": "requires_review", "workflow": workflow, "observations": observations,
         "readings": readings, "ambiguities": ambiguities,
         "message": f"{prefix} {readable} of {len(readings)} sampled frames and proposed {len(steps)} steps. "

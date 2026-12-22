@@ -45,7 +45,7 @@ def _normalize_expression(expression, bar):
     cleaned = "".join(parts)
     if "З" in cleaned and '"' not in cleaned and "[" not in cleaned:
         proposed = cleaned.replace("З", "3")
-        if any(r.get("second", "").strip().lstrip("=") == proposed.lstrip("=") for r in bar):
+        if any(r.get("second", "").strip().lstrip("• ").removeprefix("=") == proposed.lstrip("=") for r in bar):
             cleaned = proposed
     return cleaned
 
@@ -114,24 +114,42 @@ def _formula(lines, columns):
 
 
 def _sort_dialog(lines, columns):
-    # Excel shows the Level / Sort On / Order controls simultaneously. A menu
-    # listing both directions, or a second level, isn't a single selected sort.
     labels = {_slug(r["text"]) for r in lines}
     if not {"sort by", "sort on", "order"}.issubset(labels):
         return None
+    unknown = _reading("Review sort settings", "Check sort columns, levels and direction.")
     directions = {"a to z", "z to a", "smallest to largest", "largest to smallest",
                   "ascending", "descending", "a z", "z a"}
-    for anchor in lines:
-        if _slug(anchor["text"]) != "sort by":
-            continue
-        settings = {_slug(r["text"]) for r in _row(lines, anchor)}
+    anchors = [r for r in lines if _slug(r["text"]) in {"sort by", "then by"}]
+    if len(anchors) > 6 or [_slug(r["text"]) for r in anchors] != ["sort by"] + ["then by"]*(len(anchors)-1):
+        return unknown
+    # A partially read extra row or expanded order menu is ambiguous.
+    visible_orders = [r for r in lines if _slug(r["text"]) in directions or
+                      _slug(r["text"]).removesuffix(" c") in directions]
+    if len(visible_orders) != len(anchors):
+        return unknown
+    levels = []
+    for anchor in anchors:
+        settings = [_slug(r["text"]) for r in _row(lines, anchor) if r["x"] > anchor["x"]
+                    and r["confidence"] >= .6]
+        # The drop-down arrow may appear as a trailing C in a direction.
+        orders = [order for order in directions if order in settings or order+" c" in settings]
         names = [c for c in columns if _slug(c) in settings]
-        # The arrow on the right edge of the order drop-down can read as a C.
-        orders = {order for order in directions if order in settings or order+" c" in settings}
-        if (len(names) == len(orders) == 1 and "then by" not in labels
-                and settings.intersection({"values", "cell values"})):
-            return _reading("Sort range", "Confirm the previewed sort was applied.", f"Column: {names[0]}\nOrder: {orders.pop()}")
-    return _reading("Review sort settings", "Check sort columns, levels and direction.")
+        if (anchor["confidence"] < .6 or len(names) != 1 or len(orders) != 1
+                or not {"values", "cell values"}.intersection(settings)):
+            return unknown
+        levels.append((names[0], orders[0]))
+    if len({name for name, _ in levels}) != len(levels):
+        return unknown
+    if len(levels) == 1:
+        name, order = levels[0]
+        return _reading("Sort range", "Confirm the previewed sort was applied.",
+                        f"Column: {name}\nOrder: {order}")
+    controls = "\n".join(f"Column {i}: {name}\nOrder {i}: {order}"
+                         for i, (name, order) in enumerate(levels, 1))
+    if len(controls) > 500:
+        return unknown
+    return _reading("Sort levels", "Confirm priority from top to bottom. Ties use the next level.", controls)
 
 
 def _filter_dialog(lines, columns):
@@ -167,12 +185,31 @@ def _filter_dialog(lines, columns):
         headers = [name for name in columns for r in lines
                    if _slug(name) == _slug(r["text"]) and r["confidence"] >= .6
                    and sort["y"]-5*height < r["y"] < sort["y"]
-                   and left < r["x"] < value["x"] + value["w"]]
-        if len(headers) != 1 or any(c in value["text"] for c in "*?~"):
+                   and left < r["x"] < value["x"] + value["w"]
+                   and len({_slug(item["text"]) for item in _row(lines, r)}
+                           & {_slug(c) for c in columns}) == 1]
+        if len(headers) > 1 or any(c in value["text"] for c in "*?~"):
             return unknown
+        condition = f"Operator: {operator['text']}\nValue: {value['text']}"
+        if not headers:
+            return _reading("Check filter column", "The dropdown title is unclear.", condition)
         return _reading("Filter rows", "Verify the selected condition and its value.",
-                        f"Column: {headers[0]}\nOperator: {operator['text']}\nValue: {value['text']}")
+                        f"Column: {headers[0]}\n{condition}")
     return None
+
+
+def consistent(original, closer, lines):
+    """A retry may fill a gap but must preserve already visible values."""
+    if original["heading"] == "Check formula bar":
+        location = original["subtitle"].split(" ·")[0].removeprefix("Cell ")
+        return (closer["subtitle"].startswith("Excel " + location + " ·")
+                and closer["controls"].split("\n")[-1] == original["controls"])
+    fields = [field.partition(": ")[2] for field in closer["controls"].splitlines()]
+    if len(fields) != 3:
+        return False
+    column, operator, value = fields
+    return (any(r["text"].strip() == column for r in lines)
+            and original["controls"] == f"Operator: {operator}\nValue: {value}")
 
 
 def extract(lines, columns):

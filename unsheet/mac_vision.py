@@ -49,7 +49,9 @@ def reader():
                               stderr=subprocess.DEVNULL) as process, selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
 
-            def read(image):
+            def read(image, *, enlarge=False):
+                if enlarge:
+                    image = "zoom:" + image
                 process.stdin.write(image.encode("ascii") + b"\n")
                 process.stdin.flush()
                 if not selector.select(timeout=60):

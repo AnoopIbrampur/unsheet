@@ -423,12 +423,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
             example = query.get("example", ["recording"])[0]
-            if example not in ("recording", "formula", "excel"):
+            if example not in ("recording", "formula", "excel", "complex"):
                 raise RequestError("Choose the sales, formula or Excel recording.")
             video = "sales-recording.mp4" if example == "recording" else f"{example}-recording.mp4"
             entries = []
             for folder in ("datasets", "expected_outputs"):
-                stem = "formula" if folder == "datasets" and example == "excel" else example
+                stem = "formula" if folder == "datasets" and example in ("excel", "complex") else example
                 table = intake.parse((root / "examples" / folder / f"{stem}.csv").read_bytes(), f"{stem}.csv")
                 entries.append((f"{stem}-{folder}.csv", table, _descriptor(table), stem + ":" + folder))
             source, expected = self.store.add_demo_files(entries)
@@ -452,15 +452,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(metadata)
             if self.command == "GET" and action == "media":
                 return self._media(data, metadata["content_type"])
-            if self.command == "POST" and action == "local":
-                payload = self._body(12_500_000)
-                tables = self.store.tables(_bindings(payload.get("inputs")))
+            if self.command == "POST" and action in ("local", "propose"):
+                payload = self._body(12_500_000 if action == "local" else MAX_JSON)
+                bindings = _bindings(payload.get("inputs")).copy()
+                expected_id = payload.get("expected_id")
+                if expected_id is not None:
+                    if not isinstance(expected_id, str) or not FILE_ID.fullmatch(expected_id):
+                        raise RequestError("Choose an uploaded expected output file.")
+                    bindings["#expected"] = expected_id
+                tables = self.store.tables(bindings)
+                reference = None
+                if expected_id is not None:
+                    reference = {"expected": tables.pop("#expected"), "ordered": payload.get("ordered", True),
+                                 "tolerance": payload.get("tolerance", 0), "keys": payload.get("keys")}
+                if action == "propose":
+                    return self._json(local_vision.propose(metadata, tables, payload.get("readings"),
+                                                           reference=reference))
                 return self._json(local_vision.review(metadata, tables, payload.get("frames"),
-                                                      payload.get("model", local_vision.MODEL), payload.get("prior")))
-            if self.command == "POST" and action == "propose":
-                payload = self._body()
-                tables = self.store.tables(_bindings(payload.get("inputs")))
-                return self._json(local_vision.propose(metadata, tables, payload.get("readings")))
+                                                      payload.get("model", local_vision.MODEL), payload.get("prior"),
+                                                      reference=reference))
             if self.command == "POST" and action == "analyze":
                 body = self._body()
                 tables = self.store.tables(_bindings(body.get("inputs")))

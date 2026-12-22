@@ -1,16 +1,33 @@
 # Local recording review
 
+## Check a multi-step workflow
+
+In a [new workflow](http://127.0.0.1:8765/app#new) on macOS with Xcode Command Line Tools, choose **Try multi-step Excel → Read frames locally**. This [14.7-second clip](media/complex-recording.mp4) combines Excel window captures using synthetic data and a simulated two-level sort dialog. It shows a calculation, a filter, an overview with no action, a repeated calculation, three more formulas and a sort. Review the observations and check the [expected output](../examples/expected_outputs/complex.csv).
+
+- Total should appear once. The filter keeps three Open orders. Net, Large and Margin use the surviving rows.
+- Region is the primary sort key. Within each region, Total goes from largest to smallest. The engine sorts on Total first, then uses a stable sort on Region to preserve that order within ties.
+- The overview stays flagged. A match on the example confirms the result on these orders only. Verify that the operations apply to the entire worksheet before reuse.
+
+The reader checks each accepted action on the current table in memory. If you upload an expected file, the local review compares the draft with that file using the selected row order, keys and tolerance. Editing readings or comparison options clears the result. Select **Rebuild suggestion** to check again. The comparison does not save a run or supply hints to the vision model. A disagreement can indicate a skipped operation, a misread value or an incorrect reference.
+
+If two formulas disagree on the same output or two different filters appear on the same column, the reader asks for a correction. Pause at the flagged times and skip obsolete readings before rebuilding. Check any missing rows, zero divisors or blank cells. Short or unrecognized actions can still be absent from a draft.
+
+## Capture and rescan
+
 On macOS with Xcode Command Line Tools, choose **Try Excel formulas → Read frames locally**. The [Excel clip](media/excel-recording.mp4) uses real window captures with synthetic orders. Check Total, Net, Large and Margin, then confirm that sorting by Total descending is intended. The dialog shows a selection and cannot prove the user applied it. The opening overview has no action. Select **Review suggested workflow → Run workflow** and compare against the [reference](../examples/expected_outputs/excel.csv).
 
 For your own video, add one source spreadsheet and upload a browser-decodable recording. Keep the cell address, formula bar, column letters and headers visible. Under **Focus on part of the recording**, choose a screen area or rescan a time interval. Earlier readings provide the column order, and readings outside the interval are preserved. Rebuild any manual edits before rescanning.
 
-Apple Vision uses up to 192 thumbnail probes and 24 selected JPEGs per scan. The sampler checks small areas around the formula bar for subtle changes. Wide frames with no recognized text get another pass over the top half. The local server compiles the bundled Swift helper on first use in each process. Qwen via local Ollama uses up to 48 probes and eight frames. Neither path makes an OpenAI request or sends spreadsheet rows to a model separately. Any data visible in a frame is part of the image.
+Apple Vision uses up to 192 thumbnail probes and 24 selected JPEGs per scan. The sampler checks small areas around the formula bar for subtle changes. Wide frames with no recognized text get another pass over the top half. A missing dropdown title or unclear formula destination can trigger one enlarged read. The retry must agree with the earlier condition or formula. The local server compiles the bundled Swift helper on first use in each process. Qwen via local Ollama uses up to 48 probes and eight frames. Neither path makes an OpenAI request or sends spreadsheet rows to a model separately. Any data visible in a frame is part of the image.
 
 On the development Mac, first-time setup and analysis took about 31 seconds. Warm Chrome scans of the 11.5-second Excel clip took 1.6–2.2 seconds including sampling. Five proposed steps produced matching results after a partial rescan. A second widescreen formula and filter test retained all three expected orders. These timings exclude execution. A two-minute synthetic sampling test captured all 24 five-second formula changes in 6.5 seconds before OCR. These are controlled examples.
 
-Run the following with Chrome and the browser test dependencies installed on a supported Mac. The last command also requires FFmpeg.
+Run the following with Chrome and the browser test dependencies installed on a supported Mac. The commands with FFMPEG also require FFmpeg. The original multi-step example and both re-encodes produced the seven expected steps and matched the reference in Chrome on the development Mac. These variants test compression and resolution on the same content.
 
 ```sh
+node tests/browser/smoke.cjs --complex
+FFMPEG=ffmpeg node tests/browser/smoke.cjs --complex --compressed
+FFMPEG=ffmpeg node tests/browser/smoke.cjs --complex --reduced
 node tests/browser/smoke.cjs --excel
 node tests/browser/smoke.cjs --wide
 FFMPEG=ffmpeg node tests/browser/sampling.cjs
@@ -46,7 +63,7 @@ New column: Total
 Formula: =B2*C2
 ```
 
-**Rebuild suggestion** reparses those texts locally without another model call. Select **Review suggested workflow** to copy the new suggestion into the editor. An existing editor draft is separate until this action. The parser resolves cell letters against the current column order and treats row 1 as the header. Check for hidden or shifted columns, incomplete steps and a missing fill-down action. A formula becomes a rule for every row. Relative references must share one data row. Structured references such as `[@Units]*[@[Unit Price]]` also work. Supported formulas include percentages, same-row SUM and AVERAGE ranges, and simple IF comparisons. Fixed rows, cross-sheet references and unsupported functions require manual review.
+**Rebuild suggestion** reparses those texts locally without another model call. Select **Review suggested workflow** to copy the new suggestion into the editor. An existing editor draft is separate until this action. The parser resolves cell letters against the current column order and treats row 1 as the header. Check for hidden or shifted columns, incomplete steps and a missing fill-down action. A formula becomes a rule for every row. Relative references must share one data row. Structured references such as `[@Units]*[@[Unit Price]]` also work. Supported formulas include percentages, same-row SUM, AVERAGE, MIN and MAX ranges, ABS, ROUND with -12 to 12 decimal places and simple IF comparisons. Use Python export for MIN, MAX, ABS and ROUND. SQL export declines these expressions to avoid differences in rounding or blank handling. Fixed rows, cross-sheet references and unsupported functions require manual review.
 
 The browser evaluation creates an original four-dialog clip in memory, reads it through the production sampler and model, checks the operation order and compares every output cell. Run from the checkout with Chrome and the browser test dependencies available.
 

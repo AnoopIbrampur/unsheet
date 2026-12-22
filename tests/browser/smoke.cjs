@@ -82,6 +82,44 @@ const assert = require('node:assert/strict');
     console.log('Model selection, single-frame sampling and offline correction passed.');
     return;
   }
+  if (process.argv.includes('--complex')) {
+    // Exercise the actual sampler on lossy re-encodes of the same recording.
+    const variant=process.argv.find(arg=>['--compressed','--reduced'].includes(arg));
+    if (variant) {
+      const output=path.join(data,'variant.mp4');
+      const options=variant==='--reduced'?['-vf','scale=1280:-2','-crf','24']:['-crf','31'];
+      const encoded=require('node:child_process').spawnSync(process.env.FFMPEG||'ffmpeg',
+        ['-v','error','-nostdin','-i',path.join(repo,'docs/media/complex-recording.mp4'),
+         '-c:v','libx264',...options,output],{timeout:30000});
+      assert.equal(encoded.status,0,String(encoded.error||encoded.stderr));
+      await page.getByLabel('Upload input').setInputFiles(path.join(repo,'examples/datasets/formula.csv'));
+      await page.getByText('formula.csv uploaded.').waitFor();
+      await page.getByText('Compare against expected output',{exact:true}).click();
+      await page.getByLabel('Upload __expected').setInputFiles(path.join(repo,'examples/expected_outputs/complex.csv'));
+      await page.getByText('complex.csv uploaded.').waitFor();
+      await page.getByText('Reference screen recording',{exact:true}).click();
+      await page.locator('#recording-file').setInputFiles(output);
+      await page.getByText('Recording uploaded.').waitFor();
+      await page.getByLabel('Local vision model').selectOption('apple-vision');
+    } else {
+      await page.getByRole('button',{name:'Try multi-step Excel'}).click();
+    }
+    const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/local'),{timeout:180000});
+    await page.getByRole('button',{name:'Read frames locally'}).click();
+    const review=await (await response).json();
+    console.log(review.message,review.ambiguities);
+    assert.equal(review.reference_check?.matched,true);
+    await page.locator('[data-reference-check]').waitFor();
+    assert.deepEqual(review.workflow?.steps.map(s=>s.operation),
+      ['calculate','filter','calculate','conditional','calculate','sort','sort']);
+    await page.getByText('Already counted',{exact:false}).waitFor();
+    await page.getByText('4 → 3 rows',{exact:false}).waitFor();
+    await page.getByRole('button',{name:'Review suggested workflow'}).click();
+    await page.getByRole('button',{name:'Run workflow'}).click();
+    await page.getByText('Verified against expected').waitFor();
+    console.log('Mixed sort, filter and repeated formula matched the reference.');
+    return;
+  }
   if (process.argv.includes('--wide')) {
     await page.getByLabel('Upload input').setInputFiles(path.join(repo,'examples/datasets/formula.csv'));
     await page.getByText('formula.csv uploaded.').waitFor();
@@ -125,6 +163,7 @@ const assert = require('node:assert/strict');
       const rebuilt=await (await partial).json();
       assert.deepEqual(rebuilt.workflow.steps.map(s=>s.operation),['calculate','calculate','conditional','calculate','sort']);
       assert.equal(rebuilt.workflow.steps[1].column,'Net');
+      assert.equal(rebuilt.reference_check.matched,true);
       console.log('Partial rescan retained the other steps.');
     }
     await page.getByRole('button',{name:'Review suggested workflow'}).click();

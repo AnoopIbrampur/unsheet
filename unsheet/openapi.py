@@ -90,11 +90,11 @@ def _schemas():
             "workflow_id": identity, "version": {"type": "integer", "minimum": 1},
         }, ["inputs", "workflow_id", "version", "interval_minutes"]),
         "Toggle": _object({"enabled": {"type": "boolean"}}, ["enabled"]),
-        "Readings": _object({"inputs": bindings, "readings": {
+        "Readings": _object(run_properties | {"readings": {
             "type": "array", "minItems": 1, "maxItems": 32,
             "items": reading,
         }}, ["inputs", "readings"]),
-        "Frames": _object({"inputs": bindings, "prior": {
+        "Frames": _object(run_properties | {"prior": {
             "type": "array", "maxItems": 32, "items": reading,
         }, "model": {"enum": ["apple-vision", "qwen3.5:2b", "qwen3.5:9b"]}, "frames": {
             "type": "array", "minItems": 1, "maxItems": 24, "description": "Apple Vision accepts 24 frames. Qwen accepts 8.",
@@ -140,7 +140,7 @@ def describe():
             params = deepcopy(path_params)
             if path == "/api/recordings/example":
                 params.append({"in": "query", "name": "example", "required": False,
-                               "schema": {"type": "string", "enum": ["recording", "formula", "excel"]}})
+                               "schema": {"type": "string", "enum": ["recording", "formula", "excel", "complex"]}})
             if request and request[0] == "binary":
                 fields = ["name", "sheet"] if path == "/api/files" else ["name", "duration"]
                 params.extend({

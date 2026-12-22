@@ -222,6 +222,7 @@ export function workspace(root) {
       ${recording ? `<div class="recording"><div class="source-head"><b>${esc(recording.name)}</b>
         ${button('delete-recording','Remove','close','plain')}</div>
         ${recording.name==='excel-recording.mp4'?'<p>Sample Excel windows show four formula selections and a sort dialog. Check that you want the proposed sort before running.</p>':''}
+        ${recording.name==='complex-recording.mp4'?'<p>Excel captures and a simulated sort dialog show four formulas, an Open orders filter and two sort levels. Check the repeated Total formula and the final row order.</p>':''}
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
         ${state.busy?'<div id="vision-progress" role="status"></div>':''}
         ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording, instructions, and input column metadata to OpenAI</label>`:''}
@@ -230,10 +231,11 @@ export function workspace(root) {
         </select></label><p>Scan the clip, then pause on a missed step and choose Read current frame. You can switch models for that frame. A full scan replaces earlier readings.</p>${scanOptions(state.scan)}` : ''}
         <div class="action-row">${state.localVision ? button('read-point','Read current frame','clock','light') : ''}${state.localVision ? button('local-review','Read frames locally','video','primary') : ''}${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
         ${review ? `<div class="callout"><b>${esc(label(review.status))}</b><p>${esc(review.message)}</p>
+          ${review.reference_check?'<p data-reference-check><strong>'+esc(review.reference_check.message)+'</strong></p>':''}
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
           ${review.observations?.length?`<div class="record-list static">${review.observations.map(item=>`<div>
             ${button('seek-recording',`${Number(item.timestamp_start).toFixed(1)}s`, 'clock','light',`data-time="${Number(item.timestamp_start)}"`)}
-            <span><b>${esc(item.observed_action)}</b><small>${esc(item.evidence)}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
+            <span><b>${esc(item.observed_action)}</b><small>${esc(item.evidence)}${item.repeated_formula?' · Already counted':Number.isInteger(item.rows_after)?' · '+Number(item.rows_before).toLocaleString()+' → '+item.rows_after.toLocaleString()+' rows':''}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
           ${readingEditor(review,button)}
           ${review.workflow&&!review.dirty?button('recording-workflow','Review suggested workflow','workflow','light'):''}`:''}
         </div>` : `<label class="field recording">Upload MP4, MOV, or WebM<input id="recording-file" type="file" accept=".mp4,.mov,.webm"></label>`}
@@ -266,7 +268,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
-        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light'):''}</div>` : ''}
+        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light'):''}</div>` : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -402,7 +404,12 @@ export function workspace(root) {
     }
     if (scroll) window.scrollTo({top:0});
   }
+  function clearReferenceCheck() {
+    if (state.recordingReview) delete state.recordingReview.reference_check;
+    root.querySelector('[data-reference-check]')?.remove();
+  }
   const setSource = (role, file) => {
+    clearReferenceCheck();
     if (role === '__expected') state.expected = file;
     else state.sources = {...state.sources,[role]:file};
     if (role !== '__expected') state.recordingReview=null;
@@ -519,7 +526,7 @@ export function workspace(root) {
     }
     if (name==='remove-source') {
       if (role==='__expected' || state.workflow?.inputs?.some(input=>input.id===role)) setSource(role,null);
-      else { delete state.sources[role]; state.result=null; }
+      else { delete state.sources[role]; state.result=null; state.recordingReview=null; }
       render();
       return;
     }
@@ -530,18 +537,18 @@ export function workspace(root) {
         await api(endpoint('files',id),{method:'DELETE'});
         state.files=state.files.filter(item=>item.id!==id);
         Object.keys(state.sources).filter(key=>state.sources[key]?.id===id).forEach(key=>setSource(key,null));
-        if (state.expected?.id===id) state.expected=null;
+        if (state.expected?.id===id) setSource('__expected',null);
         state.message='File deleted.';
       },'Deleting file…');
     }
-    if (['example-video','formula-video','excel-video'].includes(name)) {
+    if (['example-video','formula-video','excel-video','complex-video'].includes(name)) {
       if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
         if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
       }
       return job(async()=>{
-        const example={'formula-video':'formula','excel-video':'excel','example-video':'recording'}[name];
+        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','example-video':'recording'}[name];
         const sample=await api('/api/recordings/example?example='+example,{method:'POST'});
-        if (example==='excel') state.visionModel='apple-vision';
+        if (example==='excel'||example==='complex') state.visionModel='apple-vision';
         reset();
         state.sources={input:sample.source};
         state.expected=sample.expected;
@@ -558,7 +565,9 @@ export function workspace(root) {
       return job(async()=>{
         const inputs=requireFiles();
         const request=(action,data)=>api(endpoint('recordings',state.recording.id,action),{
-          method:'POST',json:{inputs,...data},
+          method:'POST',json:{inputs,...data,expected_id:state.expected?.id,
+            ordered:state.ordered,tolerance:state.tolerance,
+            keys:state.comparisonKeys.split(',').map(key=>key.trim()).filter(Boolean)},
         });
         let review;
         if (name==='rebuild-readings') {
@@ -805,6 +814,7 @@ export function workspace(root) {
     if (input.id==='schedule-interval') state.scheduleInterval=input.value;
     if (input.id==='schedule-watch') state.scheduleWatchRole=input.value;
     if (input.id==='schedule-unit') state.scheduleUnit=input.value;
+    if (['tolerance','comparison-keys','ordered'].includes(input.id)) clearReferenceCheck();
     if (input.id==='tolerance') state.tolerance=input.valueAsNumber || 0;
     if (input.id==='comparison-keys') state.comparisonKeys=input.value;
     if (input.id==='ordered') state.ordered=input.checked;
@@ -814,6 +824,7 @@ export function workspace(root) {
       const review=state.recordingReview;
       if (input.dataset.skip!==undefined) review.readings[input.dataset.skip].skip=input.checked;
       else review.readings[input.dataset.reading][input.dataset.key]=input.value;
+      clearReferenceCheck();
       review.dirty=true;
       root.querySelector('[data-action="recording-workflow"]')?.remove();
     }

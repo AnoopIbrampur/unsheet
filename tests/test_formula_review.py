@@ -112,3 +112,22 @@ class FormulaTests(unittest.TestCase):
                                                        "expected_id": example["expected"]["id"]})
             self.assertEqual(code, 201, result)
             self.assertTrue(result["validation"]["matched"])
+
+    def test_reference_preflight_and_correction(self):
+        with TemporaryDirectory() as directory, serving(directory) as call:
+            _, sample = call("POST", "/api/recordings/example?example=complex")
+            path = "/api/recordings/" + sample["recording"]["id"] + "/propose"
+            body = {"inputs":{"input":sample["source"]["id"]}, "expected_id":sample["expected"]["id"],
+                    "readings":[frame(1,"Sort Region ascending")]}
+            code, result = call("POST",path,body)
+            self.assertEqual(code,200)
+            self.assertFalse(result["reference_check"]["matched"])
+            self.assertIn("Total",result["reference_check"]["message"])
+            body["expected_id"] = sample["source"]["id"]
+            result = call("POST",path,body)[1]
+            self.assertIn("Data row 1",result["reference_check"]["message"])
+            self.assertNotIn("West",result["reference_check"]["message"])
+            body["ordered"] = False
+            self.assertTrue(call("POST",path,body)[1]["reference_check"]["matched"])
+            body["expected_id"] = 42
+            self.assertEqual(call("POST",path,body)[0],422)
