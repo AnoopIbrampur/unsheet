@@ -596,6 +596,74 @@ def _group_by(table, step, _context):
     return _table(columns, results)
 
 
+EXCEL_ROW = Field(lambda n: type(n) is int and 1 <= n <= 1048576, "an Excel row number", False)
+
+
+@operation("lookup", "Look up an exact key", right=Field(_string, "an input identifier"),
+           source=COLUMN, key=COLUMN, result=COLUMN, column=COLUMN, start_row=EXCEL_ROW, end_row=EXCEL_ROW,
+           extra_sources=OPTIONAL_COLUMNS, extra_keys=OPTIONAL_COLUMNS,
+           fallback=Field(_cell, "a scalar fallback", False), search=_choice("first", "last", required=False),
+           syntax=_choice("exact", "legacy", required=False))
+def _lookup(table, step, context):
+    right = context.inputs[step["right"]]
+    sources = _indices(table, [step["source"], *step.get("extra_sources", [])])
+    matches = _indices(right, [step["key"], *step.get("extra_keys", [])])
+    result = _indices(right, [step["result"]])[0]
+    start, end = step.get("start_row", 2), step.get("end_row", 1048576)
+    reverse = step.get("search") == "last"
+    if start > 2 or end < 1048576:
+        context.warnings.append(f"Lookup uses a fixed range on rows {start}–{end}. "
+                                "Confirm a single header, contiguous data and no sliding ranges.")
+
+    def key(values):
+        # Keep text, booleans and numbers separate, including text IDs with leading zeroes.
+        return _key([value.casefold() if isinstance(value, str) else value for value in values])
+
+    index = {}
+    duplicates = 0
+    if start == 1:
+        index[key([right["columns"][i] for i in matches])] = right["columns"][result]
+    for row in right["rows"][max(0, start - 2):end - 1]:
+        if any(row[i] is None for i in matches):
+            continue
+        code = key([row[i] for i in matches])
+        if code in index:
+            duplicates += 1
+            if not reverse:
+                continue
+        index[code] = row[result]
+    if duplicates:
+        context.warnings.append(f"Lookup found {duplicates:,} repeated keys. "
+                                f"Used the {'last' if reverse else 'first'} matching row.")
+    missing = blanks = 0
+
+    def resolve(row):
+        nonlocal missing, blanks
+        values = [row[i] for i in sources]
+        if any(value is None or value == "" for value in values):
+            raise WorkflowError("Check blank lookup keys before matching.")
+        if step.get("syntax") == "legacy" and any(
+                isinstance(value, str) and any(ch in value for ch in "*?~") for value in values):
+            raise WorkflowError("Wildcard VLOOKUP and MATCH keys require manual review.")
+        code = key(values)
+        if code not in index:
+            if "fallback" not in step:
+                raise WorkflowError("Lookup key not found. Check the range or specify a missing-key fallback.")
+            missing += 1
+            return step["fallback"]
+        if index[code] is None:
+            blanks += 1
+            return 0
+        return index[code]
+
+    output = _derive(table, step["column"], resolve)
+    if missing:
+        context.warnings.append(f"Lookup used the fallback for {missing:,} unmatched rows.")
+    if blanks:
+        context.warnings.append(f"Lookup returned zero for {blanks:,} blank result cells.")
+    return output
+
+
 @operation("join", "Join datasets", right=Field(_string, "an input identifier"),
            left_on=COLUMNS, right_on=COLUMNS, how=_choice("inner", "left", "right", "outer", "anti", "semi", required=False))
 def _join(table, step, context):
@@ -836,7 +904,15 @@ def _validate_step(original: Any, position: int, ids: set[str]) -> dict[str, Any
         _check_match(step)
     if name == "calculate":
         _expression(step["expression"])
-    if name in {"join", "concat"} and step["right"] not in ids:
+    if name == "lookup":
+        sources = [step["source"], *step.get("extra_sources", [])]
+        keys = [step["key"], *step.get("extra_keys", [])]
+        if (len(sources) != len(keys) or len(keys) > 6 or len(set(keys)) != len(keys)
+                or len(set(sources)) != len(sources)):
+            raise WorkflowError("Specify one to six distinct, paired lookup columns.")
+    if name == "lookup" and step.get("start_row", 2) > step.get("end_row", 1048576):
+        raise WorkflowError("Lookup range must start before it ends.")
+    if name in {"join", "concat", "lookup"} and step["right"] not in ids:
         raise WorkflowError(f"Right input {step['right']!r} is not declared.")
     if name == "join" and len(step["left_on"]) != len(step["right_on"]):
         raise WorkflowError("A join needs the same number of left and right key columns.")

@@ -3,9 +3,9 @@ import {esc, label} from './ui.js';
 const titles = {columns:'Columns',left_on:'Left keys',right_on:'Right keys',right:'Right input',dtype:'Data type',
   names_from:'Label column',values_from:'Value column',names_to:'New label column',values_to:'New value column',
   aggregations:'Aggregations',mapping:'Column names',old:'Value to replace',new:'Replacement value',then:'If condition matches',
-  else:'Otherwise',descending:'Sort direction',source:'Column to test'};
-const listFields = new Set(['columns','left_on','right_on','formats']);
-const scalarFields = new Set(['value','old','new','then','else']);
+  else:'Otherwise',descending:'Sort direction',source:'Source column',key:'Lookup key',result:'Return column',fallback:'If missing',start_row:'First Excel row',end_row:'Last Excel row'};
+const listFields = new Set(['columns','left_on','right_on','formats','extra_sources','extra_keys']);
+const scalarFields = new Set(['value','old','new','then','else','fallback']);
 const groupOperations = new Set(['group_by','pivot']);
 
 function fieldType(name, config) {
@@ -38,6 +38,9 @@ export function summarizeStep(step) {
   const columns=Array.isArray(step.columns) ? step.columns.join(', ') : '';
   const value=item=>Array.isArray(item) ? item.map(value).join(', ') : item===null ? 'missing' : item===undefined ? '' : String(item);
   switch (step.operation) {
+    case 'lookup': return [step.source,...(step.extra_sources||[])].map((name,i)=>
+      `${name} → ${step.right}.${i?step.extra_keys?.[i-1]:step.key}`).join(' · ')+` · ${step.result} → ${step.column}`;
+    case 'pivot': return `${columns || 'All rows'} by ${step.names_from} · ${label(step.function || 'sum')} of ${step.values_from}`;
     case 'group_by': return [columns && `By ${columns}`,
       (Array.isArray(step.aggregations)?step.aggregations:[]).filter(agg=>agg!=null && typeof agg==='object').map(agg=>`${label(agg.function)}${agg.column?` ${agg.column}`:''} → ${agg.alias}`).join(', ')].filter(Boolean).join(' · ');
     case 'rename': return Object.entries(step.mapping || {}).map(names=>names.join(' → ')).join(', ');
@@ -83,6 +86,7 @@ export function readStep(editor, step, metadata) {
       const choice=[...editor.querySelectorAll('[data-scalar-type]')].find(item=>item.dataset.scalarType===key);
       const kind=choice.value;
       if (Object.hasOwn(step,key) && value===input.defaultValue.trim() && choice.selectedOptions[0].defaultSelected) continue;
+      if (key==='fallback' && !Object.hasOwn(step,key) && kind==='string' && !value) continue;
       if (kind==='null') draft[key]=null;
       if (kind==='string') draft[key]=input.value;
       if (kind==='number') {
@@ -103,7 +107,8 @@ export function readStep(editor, step, metadata) {
     }
     if (!value && config.required) throw new Error(`Enter ${title.toLowerCase()}.`);
     if (!value) { delete draft[key]; continue; }
-    if (type==='list') draft[key]=value.split(',').map(item=>item.trim()).filter(Boolean);
+    if (key==='start_row'||key==='end_row') draft[key]=Number(value);
+    else if (type==='list') draft[key]=value.split(',').map(item=>item.trim()).filter(Boolean);
     else if (type==='descending') draft[key]=value==='true';
     else if (type==='mapping') draft[key]=Object.fromEntries(value.split('\n').filter(Boolean).map(line=>{
       const pair=line.split('→').map(item=>item.trim());
