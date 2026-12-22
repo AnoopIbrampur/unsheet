@@ -45,6 +45,8 @@ Watch the [44-second captioned walkthrough](docs/media/unsheet-tour.mp4) or open
 
 ## Try local video analysis without an API key
 
+Try **[New workflow](http://127.0.0.1:8765/app#new) → Try a scrolling macro → Read frames locally** on a Mac with developer tools. The [eight-second simulation](docs/media/stock-recording.mp4) shows a VBA procedure across three views. Check that the draft calculates inventory shortages and keeps the three positive results. See the [recording guide](docs/LOCAL_VISION.md) for supported loops and recovery limits.
+
 On a Mac with developer tools, choose **[New workflow](http://127.0.0.1:8765/app#new) → Try pricing tiers → Read frames locally**. The [11-second recording](docs/media/tiers-recording.mp4) combines a Microsoft Excel capture of synthetic invoices with simulated VBA and pivot screens. Verify the four suggested steps. The Low tier should show 75% for January and 25% for February, stored as 0.75 and 0.25.
 
 For an exact lookup, open [New workflow](http://127.0.0.1:8765/app#new) and choose **Try lookup and pivot → Read frames locally**. The simulated recording maps seven orders to regions, removes a duplicate, keeps Open orders and summarizes sales by quarter. Review the translated steps and reference check before running. The recording shows a short VBA procedure. Unsheet never runs it.

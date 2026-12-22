@@ -227,6 +227,7 @@ export function workspace(root) {
         ${button('delete-recording','Remove','close','plain')}</div>
         ${recording.name==='excel-recording.mp4'?'<p>Sample Excel windows show four formula selections and a sort dialog. Check that you want the proposed sort before running.</p>':''}
         ${recording.name==='complex-recording.mp4'?'<p>Excel captures and a simulated sort dialog show four formulas, an Open orders filter and two sort levels. Check the repeated Total formula and the final row order.</p>':''}
+        ${recording.name==='stock-recording.mp4'?'<p>This simulated VBA editor shows an inventory check across three views. Verify the overlapping lines and the three positive shortages. No VBA runs.</p>':''}
         ${recording.name==='tiers-recording.mp4'?'<p>Excel capture with synthetic invoices and simulated VBA and pivot screens. Check the spend thresholds, the Open filter and each month’s share of its tier. No VBA runs.</p>':''}
         ${recording.name==='advanced-recording.mp4'?'<p>Simulated Excel workflow with two inputs. Verify the lookup, duplicate removal, Open filter and quarterly totals. No VBA runs.</p>':''}
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
@@ -242,7 +243,7 @@ export function workspace(root) {
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
           ${review.observations?.length?`<div class="record-list static">${review.observations.map(item=>`<div>
             ${button('seek-recording',`${Number(item.timestamp_start).toFixed(1)}s`, 'clock','light',`data-time="${Number(item.timestamp_start)}"`)}
-            <span><b>${esc(item.observed_action)}</b><small>${item.translated_operations?esc(item.translated_operations.map(label).join(' → '))+' · ':''}${esc(item.evidence)}${item.repeated_formula?' · Already counted':Number.isInteger(item.rows_after)?' · '+Number(item.rows_before).toLocaleString()+' → '+item.rows_after.toLocaleString()+' rows':''}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
+            <span><b>${esc(item.observed_action)}</b><small>${item.translated_operations?esc(item.translated_operations.map(label).join(' → '))+' · ':''}${item.translated_operations?'<span style="display:block;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(item.evidence)+'</span>':esc(item.evidence)}${item.repeated_formula?' · Already counted':Number.isInteger(item.rows_after)?' · '+Number(item.rows_before).toLocaleString()+' → '+item.rows_after.toLocaleString()+' rows':''}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
           ${readingEditor(review,button)}
           ${review.workflow&&!review.dirty?button('recording-workflow','Review suggested workflow','workflow','light'):''}`:''}
         </div>` : `<label class="field recording">Upload MP4, MOV, or WebM<input id="recording-file" type="file" accept=".mp4,.mov,.webm"></label>`}
@@ -276,7 +277,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
-        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light')+button('advanced-video','Try lookup and pivot','grid','light')+button('tiers-video','Try pricing tiers','grid','light'):''}</div>` : ''}
+        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light')+button('advanced-video','Try lookup and pivot','grid','light')+button('tiers-video','Try pricing tiers','grid','light')+button('stock-video','Try a scrolling macro','grid','light'):''}</div>` : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -554,14 +555,14 @@ export function workspace(root) {
         state.message='File deleted.';
       },'Deleting file…');
     }
-    if (['example-video','formula-video','excel-video','complex-video','advanced-video','tiers-video'].includes(name)) {
+    if (['example-video','formula-video','excel-video','complex-video','advanced-video','tiers-video','stock-video'].includes(name)) {
       if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
         if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
       }
       return job(async()=>{
-        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','tiers-video':'tiers','advanced-video':'advanced','example-video':'recording'}[name];
+        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','stock-video':'stock','tiers-video':'tiers','advanced-video':'advanced','example-video':'recording'}[name];
         const sample=await api('/api/recordings/example?example='+example,{method:'POST'});
-        if (['excel','complex','advanced','tiers'].includes(example)) state.visionModel='apple-vision';
+        if (['excel','complex','advanced','tiers','stock'].includes(example)) state.visionModel='apple-vision';
         reset();
         state.sources=sample.inputs||{input:sample.source};
         state.expected=sample.expected;
@@ -615,6 +616,24 @@ export function workspace(root) {
           timer=setTimeout(refresh,1000);
           try {
             review=await request('/local',{frames,model,prior});
+            if (point===null && !interval && model==='apple-vision' && !review.partial && review.gap_times?.length) {
+              // One bounded pass at unsampled positions. Preserve every original reading.
+              try {
+                const extra=[];
+                for (const time of review.gap_times) {
+                  const media=endpoint('recordings',state.recording.id,'/media');
+                  extra.push(...await sampleFrames(media,time,{fast:true,area}));
+                }
+                const fill=await request('/local',{frames:extra,model,prior:[]});
+                if (!fill.partial) {
+                  const readings=[...review.readings,...fill.readings].sort((a,b)=>a.time-b.time);
+                  review=await request('/propose',{readings});
+                  review.message+=' Checked '+extra.length+' additional scroll positions locally.';
+                }
+              } catch {
+                review.message+=' Could not sample the scroll gap. Pause there and read the current frame.';
+              }
+            }
           } finally {
             finished=true;
             clearTimeout(timer);

@@ -7,9 +7,10 @@ export function readingEditor(review, button) {
     <p>Check the video at each timestamp. Edit the text to match what you see, or skip an irrelevant frame. Rebuilding uses these readings without contacting the model.</p>
     ${review.readings.map((reading,i)=>`<fieldset>
       <legend>Frame ${i+1} · ${reading.time.toFixed(2)}s</legend>
+      ${reading.heading==='Macro fragment'?button('seek-recording','View this part of the macro','clock','light',`data-time="${Number(reading.time)}"`):''}
       <label class="consent"><input type="checkbox" data-skip="${i}" ${reading.skip?'checked':''}> Skip this frame</label>
       ${['heading','subtitle','controls'].map(key=>`<label class="field">${key === 'controls'?'Controls or visible VBA procedure':key==='heading'?'Action or caption':'Subtitle'}
-        <textarea rows="${key==='controls'?(reading.heading==='Macro'?9:3):1}" maxlength="${key==='controls'?3000:500}" data-reading="${i}" data-key="${key}">${esc(reading[key])}</textarea></label>`).join('')}
+        <textarea rows="${key==='controls'?(['Macro','Macro fragment'].includes(reading.heading)?9:3):1}" maxlength="${key==='controls'?3000:500}" data-reading="${i}" data-key="${key}">${esc(reading[key])}</textarea></label>`).join('')}
     </fieldset>`).join('')}
     ${button('rebuild-readings','Rebuild suggestion','workflow','light')}
     </details>`;

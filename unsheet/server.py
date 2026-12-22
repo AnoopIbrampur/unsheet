@@ -423,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
             example = query.get("example", ["recording"])[0]
-            if example not in ("recording", "formula", "excel", "complex", "advanced", "tiers"):
+            if example not in ("recording", "formula", "excel", "complex", "advanced", "tiers", "stock"):
                 raise RequestError("Choose the sales, formula or Excel recording.")
             video = "sales-recording.mp4" if example == "recording" else f"{example}-recording.mp4"
             entries = []

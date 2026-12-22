@@ -75,6 +75,7 @@ def _statements(lines):
     block = None
     used = False
     continuation = ""
+    in_loop = False
     for raw in lines:
         if raw.startswith("'") and not continuation:
             continue
@@ -85,6 +86,19 @@ def _statements(lines):
             continue
         line = continuation + raw
         continuation = ""
+        # Keep the entire body for strict validation. A declaration or
+        # range assignment inside a loop must not disappear into alias state.
+        if in_loop:
+            yield line
+            if re.match(r"Next\b", line, _FLAGS):
+                in_loop = False
+            continue
+        if _FOR.fullmatch(line):
+            if block:
+                raise ProviderError(_LOOP_ERROR)
+            in_loop = True
+            yield line
+            continue
         if re.fullmatch(r"End\s+With", line, _FLAGS):
             if not block or not used:
                 raise ProviderError(_ERROR)
@@ -135,11 +149,7 @@ def _formula_step(match, target, columns):
             index = len(columns) + 1 + int(ref[1]) if ref[1] else int(ref[2])
             if not 1 <= index <= len(columns):
                 raise ProviderError(_FILL_ERROR)
-            letters = ""
-            while index:
-                index, digit = divmod(index - 1, 26)
-                letters = chr(65 + digit) + letters
-            return letters + "2"
+            return _letters(index) + "2"
 
         # Never reinterpret quoted strings or accept A1 references under FormulaR1C1.
         parts = re.split(r'("(?:[^"]|"")*")', raw)
@@ -160,7 +170,123 @@ def _formula_step(match, target, columns):
         raise ProviderError(_FILL_ERROR) from exc
 
 
-def macro_steps(controls, columns, row_count=None):
+_LONG = re.compile(rf"Dim\s+({_NAME})\s+As\s+Long", _FLAGS)
+_LAST = re.compile(rf'({_NAME})\s*=\s*Cells\s*\(\s*Rows\.Count\s*,\s*([1-9]\d{{0,2}}|"[A-Z]{{1,3}}")\s*\)'
+                   r'\s*\.End\s*\(\s*xlUp\s*\)\s*\.Row', _FLAGS)
+_DYNAMIC = re.compile(rf'Range\s*\(\s*"([A-Z]{{1,3}})2:\1"\s*&\s*({_NAME})\s*\)\s*\.\s*(.+)', _FLAGS)
+_CELLS_HEADER = re.compile(r'Cells\s*\(\s*1\s*,\s*([1-9]\d{0,2})\s*\)\s*\.\s*(Value2?\s*=.+)', _FLAGS)
+_FOR = re.compile(rf"For\s+({_NAME})\s*=\s*2\s+To\s+([1-9]\d{{0,6}}|{_NAME})", _FLAGS)
+_CELL = re.compile(rf'Cells\s*\(\s*({_NAME})\s*,\s*([1-9]\d{{0,2}})\s*\)\s*\.Value2?\b', _FLAGS)
+_LOOP_ERROR = "Show a full row loop from row 2 with one calculation or two matching If/Else assignments to a new column."
+
+
+def _letters(index):
+    letters = ""
+    while index:
+        index, digit = divmod(index - 1, 26)
+        letters = chr(65 + digit) + letters
+    return letters
+
+
+def _branch(lines, counter, condition):
+    """Require both arms to assign literal results to the same destination."""
+    source = _CELL.match(condition)
+    if not source or source[1].lower() != counter:
+        raise ProviderError(_LOOP_ERROR)
+    test = re.fullmatch(r'\s*(>=|<=|<>|=|>|<)\s*(-?\d+(?:\.\d+)?)\s+Then', condition[source.end():], _FLAGS)
+    if not test:
+        raise ProviderError(_LOOP_ERROR)
+    yes, otherwise, no, close = (next(lines, "") for _ in range(4))
+    if otherwise.lower() != "else" or not re.fullmatch(r"End\s+If", close, _FLAGS):
+        raise ProviderError(_LOOP_ERROR)
+    destinations, values = [], []
+    for arm in (yes, no):
+        target, _, value = arm.partition("=")
+        dest = _CELL.fullmatch(target.strip())
+        if (not dest or dest[1].lower() != counter or int(dest[2]) <= int(source[2])
+                or not re.fullmatch(r'-?\d+(?:\.\d+)?|"[A-Za-z0-9 _.-]{1,80}"', value.strip())):
+            raise ProviderError(_LOOP_ERROR)
+        destinations.append(dest[2])
+        values.append(value.strip().replace('"', '""'))
+    if destinations[0] != destinations[1]:
+        raise ProviderError(_LOOP_ERROR)
+    cell = _letters(int(source[2])) + "2"
+    return _letters(int(destinations[0])), f"IF({cell}{test[1]}{test[2]},{values[0]},{values[1]})"
+
+
+def _row_loops(statements, columns, table, row_count):
+    """Lower a narrow row-local loop to a fill. Never execute VBA or iterate its bounds."""
+    declared, limits = set(), {}
+    # During OCR only the column schema is known. The final pass binds
+    # dynamic bounds to the current table and verifies the anchor.
+    bottom = row_count + 1 if row_count is not None else 2
+    lines = iter(statements)
+    for line in lines:
+        if match := _LONG.fullmatch(line):
+            name = match[1].lower()
+            if name in declared or name in {"cells", "range", "rows", "activesheet"}:
+                raise ProviderError(_LOOP_ERROR)
+            declared.add(name)
+            continue
+        if match := _LAST.fullmatch(line):
+            name = match[1].lower()
+            index = (int(match[2]) if match[2].isdigit() else _number(match[2][1:-1])) - 1
+            if name not in declared or name in limits or index >= len(columns):
+                raise ProviderError(_LOOP_ERROR)
+            if table is not None and (not table["rows"] or table["rows"][-1][index] in (None, "")):
+                raise ProviderError("The last-row anchor is blank. Verify the loop covers every input row.")
+            limits[name] = index
+            continue
+        if match := _DYNAMIC.fullmatch(line):
+            if match[2].lower() not in limits:
+                raise ProviderError(_FILL_ERROR)
+            yield f'Range("{match[1]}2:{match[1]}{bottom}").{match[3]}'
+            continue
+        if match := _CELLS_HEADER.fullmatch(line):
+            yield f'Range("{_letters(int(match[1]))}1").{match[2]}'
+            continue
+        match = _FOR.fullmatch(line)
+        if not match:
+            yield line
+            continue
+        counter, bound = match[1].lower(), match[2].lower()
+        if counter not in declared or counter in limits:
+            raise ProviderError(_LOOP_ERROR)
+        if bound in limits:
+            bound = str(bottom)
+        if not bound.isdigit() or not 2 <= int(bound) <= 1048576:
+            raise ProviderError(_LOOP_ERROR)
+        body = next(lines, "")
+        if branch := re.fullmatch(r"If\s+(.+)", body, _FLAGS):
+            column, formula = _branch(lines, counter, branch[1])
+            if not re.fullmatch(r"Next\s+" + counter, next(lines, ""), _FLAGS):
+                raise ProviderError(_LOOP_ERROR)
+            yield f'Range("{column}2:{column}{bound}").Formula = "={formula}"'
+            continue
+        end = next(lines, "")
+        target, sep, expression = body.partition("=")
+        dest = _CELL.fullmatch(target.strip())
+        if (not sep or not dest or dest[1].lower() != counter
+                or not re.fullmatch(r"Next\s+" + counter, end, _FLAGS)):
+            raise ProviderError(_LOOP_ERROR)
+        # Alternating terms and arithmetic operators only. Do not accept
+        # references to a previous row, an accumulator, or a function call.
+        parts = re.split(r"([+*/-])", expression)
+        if len(parts) > 31:
+            raise ProviderError(_LOOP_ERROR)
+        for i in range(0, len(parts), 2):
+            token = parts[i].strip()
+            ref = _CELL.fullmatch(token)
+            if ref and ref[1].lower() == counter and int(ref[2]) < int(dest[2]):
+                parts[i] = _letters(int(ref[2])) + "2"
+            elif not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.\d+)?", token):
+                raise ProviderError(_LOOP_ERROR)
+        column = _letters(int(dest[2]))
+        formula = "".join(parts)
+        yield f'Range("{column}2:{column}{bound}").Formula = "={formula}"'
+
+
+def macro_steps(controls, columns, row_count=None, *, table=None):
     """Return an atomic sequence or reject the whole procedure, including unknown lines."""
     if not isinstance(controls, str) or len(controls) > MAX_CONTROLS:
         raise ProviderError(_ERROR)
@@ -178,7 +304,9 @@ def macro_steps(controls, columns, row_count=None):
 
     steps, filters = [], set()
     header = seed = None
-    for line in _statements(lines[1:-1]):
+    if table is not None:
+        row_count = len(table["rows"])
+    for line in _row_loops(_statements(lines[1:-1]), columns.copy(), table, row_count):
         write = _WRITE.fullmatch(line)
         if write and not _RANGE.fullmatch(line):
             # Only append formula columns before filtering or changing row counts.
@@ -291,10 +419,14 @@ def extract(lines, columns, retry=None):
     text = [" ".join(r["text"].strip() for r in row) for row in rows]
     starts = [i for i, s in enumerate(text) if _START.fullmatch(s)]
     ends = [i for i, s in enumerate(text) if _END.fullmatch(s)]
-    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+    if len(starts) > 1 or len(ends) > 1 or (starts and ends and starts[0] >= ends[0]):
         return review
-    selected = rows[starts[0]:ends[0]+1]
-    controls = "\n".join(text[starts[0]:ends[0]+1])
+    first, stop = starts[0] if starts else 0, ends[0]+1 if ends else len(rows)
+    selected = rows[first:stop]
+    controls = "\n".join(text[first:stop])
+    partial = not (starts and ends)
+    if partial and len(selected) < 3:
+        return review
     if len(controls) > MAX_CONTROLS or any(item["confidence"] < .65 for row in selected for item in row):
         return review
     if any(b[0]["y"] - a[0]["y"] > 4 * max(a[0]["h"], b[0]["h"])
@@ -323,7 +455,14 @@ def extract(lines, columns, retry=None):
     corrected, repairs = re.subn(pattern, r'\1Criteria1', corrected, flags=_FLAGS)
     if repairs:
         note += " Verify Criteria1, initially read as Criterial."
-    if re.search(r"\.\s*Formula", corrected, _FLAGS):
+    if partial:
+        if retry and re.search(r"\bRange\s*\(\s*'", corrected, _FLAGS):
+            other = retry()
+            if other.get("heading") == "Macro fragment" and _same_procedure(corrected, other["controls"]):
+                return dict(other, subtitle=other["subtitle"] + " Check enlarged range quotes.")
+        return {"heading": "Macro fragment", "controls": corrected,
+                "subtitle": "Incomplete editor view. Include overlapping lines through End Sub." + note}
+    if re.search(r"\.\s*Formula|^For\s+", corrected, _FLAGS | re.M):
         note += " Fixed fill ranges become rules for every row. Verify the formulas."
     try:
         macro_steps(corrected, columns)
@@ -337,3 +476,70 @@ def extract(lines, columns, retry=None):
         return {**review, "subtitle": f"{exc} No VBA was run."}
     return {"heading": "Macro", "controls": corrected,
             "subtitle": "No VBA was run. Verify the whole table, header order, visible rows and text case." + note}
+
+
+def _binding_key(line):
+    # Normalize only literal Set ... = Range(...) bindings for alignment.
+    # A damaged quote cannot enter the procedure without an intact copy.
+    candidate = re.sub(r"""(\bRange\s*\(\s*)'(?=\$?[A-Z]{1,3}\$?\d+")""", r'\1"', line, flags=_FLAGS)
+    match = _BIND.fullmatch(candidate)
+    return (match[1], re.sub(r"\s+", "", match[2])) if match else line
+
+
+def _join(left, right):
+    """Require a unique, informative suffix/prefix in both visible windows."""
+    if left == right:
+        return left
+    matches = []
+    a, b = [[_binding_key(line) for line in seq] for seq in (left, right)]
+    for n in range(2, min(len(left), len(right)) + 1):
+        shared = right[:n]
+        if a[-n:] != b[:n]:
+            continue
+        if len({s for s in shared if not s.startswith("'")}) < 2:
+            continue
+        if not any("=" in s and not s.startswith("'") for s in shared):
+            continue
+        if any(sum(seq[i:i+n] == b[:n] for i in range(len(seq)-n+1)) != 1 for seq in (a, b)):
+            return None
+        matches.append(n)
+    if len(matches) != 1:
+        return None
+    n = matches[0]
+    overlap = [y if _BIND.fullmatch(y) else x for x, y in zip(left[-n:], right[:n])]
+    return left[:-n] + overlap + right[n:]
+
+
+def stitched(readings):
+    """Map the final frame of each complete adjacent scroll to its start and procedure."""
+    result = {}
+    first, merged, last = None, [], None
+    for i, item in enumerate(readings):
+        if item["heading"] != "Macro fragment":
+            first = None
+            continue
+        lines = [s.strip() for s in item["controls"].splitlines() if s.strip()]
+        if not lines or len(lines) > 100:
+            first = None
+            continue
+        if first is None:
+            if not _START.fullmatch(lines[0]) or _END.fullmatch(lines[-1]):
+                continue
+            first, merged = i, lines
+        elif item["time"] - readings[i-1]["time"] > 10:
+            first = None
+            continue
+        elif lines != last:
+            merged = _join(merged, lines)
+            if not merged or len(merged) > 150:
+                first = None
+                continue
+        last = lines
+        if _END.fullmatch(merged[-1]):
+            text = "\n".join(merged)
+            if first < i and len(text) <= MAX_CONTROLS:
+                result[i] = (first, dict(item, heading="Macro", controls=text,
+                    subtitle=f"Joined {i-first+1} overlapping editor views. Check every statement and fill range. "
+                             "Check OCR punctuation against the original views. No VBA ran."))
+            first = None
+    return result

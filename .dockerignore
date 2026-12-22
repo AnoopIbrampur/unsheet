@@ -22,3 +22,6 @@
 !examples/datasets/thresholds.csv
 !examples/expected_outputs/tiers.csv
 !docs/media/tiers-recording.mp4
+!examples/datasets/stock.csv
+!examples/expected_outputs/stock.csv
+!docs/media/stock-recording.mp4

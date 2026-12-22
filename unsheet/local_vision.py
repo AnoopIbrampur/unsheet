@@ -112,7 +112,7 @@ def _validated_frames(frames, duration, limit=8):
 def _extract_text(result):
     if not isinstance(result, dict) or any(not isinstance(result.get(field), str) for field in TEXT_FIELDS):
         raise ProviderError("The local model did not return readable frame evidence.")
-    macro = _slug(result["heading"]) == "macro"
+    macro = _slug(result["heading"]) in {"macro", "macro fragment"}
     for field in TEXT_FIELDS:
         limit = macro_evidence.MAX_CONTROLS if macro and field == "controls" else 500
         if len(result[field]) > limit:
@@ -277,7 +277,7 @@ def _actions(evidence, columns, table, tables):
     if action in {"pivottable", "pivot table", "pivottable fields", "pivot table fields"}:
         return [pivot_evidence.pivot_step(controls, columns)]
     if action == "macro":
-        return macro_evidence.macro_steps(controls, columns, len(table["rows"]) if table else None)
+        return macro_evidence.macro_steps(controls, columns, len(table["rows"]) if table else None, table=table)
     if action != "sort levels":
         return [_interpret(heading, subtitle, controls, columns, table, tables)]
     lines = controls.splitlines()
@@ -398,7 +398,12 @@ def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None)
                         reading = _retry_lookup(reading, frame["image"], reader, columns, tables)
                     readings.append(reading | {"time": frame["time"]})
                     try:
-                        actions = _actions(_extract_text(reading), columns, None, tables)
+                        effective = reading
+                        if reading["heading"] == "Macro fragment":
+                            joined = macro_evidence.stitched(readings)
+                            if len(readings)-1 in joined:
+                                effective = joined[len(readings)-1][1]
+                        actions = _actions(_extract_text(effective), columns, None, tables)
                         if not prior and len(readings) == 1 and actions[0]["operation"] == "lookup":
                             reading = _check_visible_lookup(reading, lines, actions[0], tables)
                             readings[-1].update(reading)
@@ -427,6 +432,12 @@ def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None)
         # with the other readings before it can become an executable workflow.
         result["workflow"] = None
         result["message"] = "Partial reading ready. Rebuild with the earlier readings."
+    if native and not prior and not result["workflow"] and len(readings) == len(frames) < 24:
+        result["gap_times"] = [
+            (a["time"] + b["time"]) / 2 for a, b in zip(readings, readings[1:])
+            if a["heading"] == b["heading"] == "Macro fragment"
+            and a["controls"] != b["controls"] and .4 <= b["time"] - a["time"] <= 20
+        ][:min(3, 24-len(frames))]
     result["analysis_seconds"] = round(clock.monotonic() - started, 3)
     result["model"] = model
     if len(readings) < len(frames):
@@ -463,7 +474,29 @@ def _reference_check(current, reference):
 
 
 _REVIEW = {"check formula bar", "check filter column", "review filter settings", "review sort settings",
-           "review macro", "macros", "run macro", "macro dialog", "review pivottable", "review pivot table"}
+           "macro fragment", "review macro", "macros", "run macro", "macro dialog", "review pivottable", "review pivot table"}
+
+
+def _corroborated(timeline, i):
+    """Only a complete neighbor can supply the action. Never invent missing values."""
+    item = timeline[i]
+    controls = item["controls"]
+    if not controls:
+        return False
+    neighbors = [timeline[j] for j in (i-1, i+1) if 0 <= j < len(timeline)
+                 and abs(item["time"] - timeline[j]["time"]) <= 6]
+    if item["heading"] == "Check filter column":
+        # The same value can be applied to unrelated columns. Require both sides.
+        return (len(neighbors) == 2 and all(n["heading"] == "Filter rows" for n in neighbors)
+                and neighbors[0]["controls"] == neighbors[1]["controls"]
+                and neighbors[0]["controls"].partition("\n")[2] == controls)
+    if item["heading"] == "Check formula bar":
+        match = re.match(r"Cell ([A-Z]+[0-9]+) ·", item["subtitle"])
+        complete = [n for n in neighbors if n["heading"] == "Calculated column"]
+        return bool(match and complete and len({n["controls"] for n in complete}) == 1
+                    and all(n["subtitle"].startswith(f"Excel {match[1]} ·")
+                            and n["controls"].partition("\n")[2] == controls for n in complete))
+    return False
 
 
 def propose(metadata, tables, readings, *, model=None, initial_columns=None, reference=None):
@@ -482,13 +515,29 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
     macro_seen = False
     readable = 0
     for item in readings:
-        _extract_text(item)  # Validate original fields before combining any dialogs.
-    timeline = pivot_evidence.linked_layouts(readings)
-    for i, item in enumerate(timeline):
-        time = item.get("time") if isinstance(item, dict) else None
+        _extract_text(item)
+        time = item.get("time")
         if type(time) not in (int, float) or not previous_time < time <= metadata["duration"] + 0.05 or time < 0:
             raise ProviderError("Readings must be in timestamp order within the recording.")
         previous_time = time
+    timeline = pivot_evidence.linked_layouts(readings)
+    joined = macro_evidence.stitched(timeline)
+    included = {i for end, (start, _) in joined.items() for i in range(start, end)}
+    for i, item in enumerate(timeline):
+        if i in included:
+            continue
+        start, item = joined.get(i, (i, item))
+        time = item["time"]
+        if i in joined:
+            readable += i-start
+        if _corroborated(timeline, i):
+            readable += 1
+            observations.append({"timestamp_start": time, "timestamp_end": time,
+                                 "observed_action": "Partial view confirmed by adjacent frames",
+                                 "evidence": item["controls"], "proposed_operation": None,
+                                 "requires_confirmation": True})
+            previous_evidence = None
+            continue
         evidence = _extract_text(item)
         heading, subtitle, controls = evidence
         if any(evidence):
@@ -589,7 +638,7 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
             ambiguities.append(f"{time:.1f}s · {exc}"[:500])
         observations.append({
             **preview,
-            "timestamp_start": time, "timestamp_end": time,
+            "timestamp_start": timeline[start]["time"], "timestamp_end": time,
             "observed_action": heading or "Visible spreadsheet controls",
             "evidence": "\n".join(value for value in (subtitle, controls) if value),
             "proposed_operation": operation, "requires_confirmation": True,

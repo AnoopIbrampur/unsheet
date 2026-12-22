@@ -1,0 +1,4 @@
+SKU,OnHand,Target,Depot,Shortage
+A,2,9,East,7
+D,0,2,East,2
+F,3,6,West,3

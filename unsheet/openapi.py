@@ -67,7 +67,7 @@ def _schemas():
     bindings = {"type": "object", "additionalProperties": identity, "minProperties": 1, "maxProperties": 12}
     reading = _object({"time": {"type": "number"}, "heading": text, "subtitle": text,
                        "controls": {"type": "string", "maxLength": 3000,
-                                    "description": "500 characters, or 3000 for Macro procedures."}}, ["time", "heading", "subtitle", "controls"])
+                                    "description": "500 characters, or 3000 for Macro or Macro fragment."}}, ["time", "heading", "subtitle", "controls"])
     workflow = _object({
         "name": text, "summary": text, "steps": {"type": "array", "items": {"type": "object"}},
         "inputs": {"type": "array", "items": _object({"id": text, "required_columns": _string_array(), "column_mapping": {"type": "object", "additionalProperties": text}}, ["id"])},
@@ -141,7 +141,7 @@ def describe():
             params = deepcopy(path_params)
             if path == "/api/recordings/example":
                 params.append({"in": "query", "name": "example", "required": False,
-                               "schema": {"type": "string", "enum": ["recording", "formula", "excel", "complex", "advanced", "tiers"]}})
+                               "schema": {"type": "string", "enum": ["recording", "formula", "excel", "complex", "advanced", "tiers", "stock"]}})
             if request and request[0] == "binary":
                 fields = ["name", "sheet"] if path == "/api/files" else ["name", "duration"]
                 params.extend({

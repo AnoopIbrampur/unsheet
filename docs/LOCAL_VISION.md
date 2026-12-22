@@ -1,5 +1,21 @@
 # Local recording review
 
+## Recover a scrolling macro
+
+Choose **[New workflow](http://127.0.0.1:8765/app#new) → Try a scrolling macro → Read frames locally**. The [simulated editor](media/stock-recording.mp4) shows an inventory procedure across three overlapping views. Apple Vision reads the code on the Mac. Unsheet translates supported statements into ordinary workflow steps without running VBA.
+
+1. Compare the combined procedure with each image using **Correct frame readings → View this part of the macro**. Check the row numbers, arithmetic signs, filter operator and column positions.
+2. Review the calculation of Shortage as Target minus OnHand for all six [inventory rows](../examples/datasets/stock.csv). Keep positive shortages. The [expected output](../examples/expected_outputs/stock.csv) contains A, D and F with shortages of 7, 2 and 3.
+3. Choose **Review suggested workflow → Run workflow**. Confirm the results before reusing the rule on another file.
+
+### What the reader can recover
+
+- Keep the editor title visible. Scroll forward between adjacent views no more than ten seconds apart. Leave at least two distinct matching lines visible, including one assignment or comparison containing an equals sign. The overlap must be unique. The combined procedure must include Sub and End Sub and fit within 3,000 characters. Original readings remain editable.
+- When a full Apple Vision scan leaves adjacent fragments unresolved, the browser may sample up to three intermediate positions within the 24-frame budget. It keeps the original readings. If gaps remain, pause at an intermediate position and choose **Read current frame**.
+- A cropped formula needs the same address and expression in a complete neighboring view. A missing filter title needs the same complete settings on both sides. Supporting frames must be within six seconds. Conflicting readings still need review.
+- A supported For loop uses a declared Long counter from row 2 through the final row and a matching Next counter. It can append one arithmetic result per row or use a numeric If/Else comparison with two literal outputs to the same new column. A declared last-row variable can use Cells(Rows.Count, "A").End(xlUp).Row or a numeric column index. Check that the final source row has a populated anchor. Headers can use Cells or Range. Dynamic fills such as `Range("D2:D" & lastRow).Formula` require a recognized bound.
+- Fixed bounds must match the sample. Reusing the workflow applies the rule to all input rows. Check numeric types and blank cells. Nested loops, cross-row updates, early exits, arbitrary calls, and unobserved code are unsupported. OCR can still miss an entire line or misread a valid operator.
+
 ## Check a threshold workflow
 
 Choose **Try pricing tiers → Read frames locally**. The [recording](media/tiers-recording.mp4) starts with an Excel formula bar captured from a synthetic workbook. The editor and pivot screens are simulated. Apple Vision reads the frames locally. The [invoices](../examples/datasets/tiers.csv) and [thresholds](../examples/datasets/thresholds.csv) are the inputs.
@@ -12,7 +28,7 @@ Choose **Try pricing tiers → Read frames locally**. The [recording](media/tier
 
 - Numeric thresholds support VLOOKUP with TRUE, 1 or omitted mode and INDEX/MATCH with 1 or omitted mode in ascending order. MATCH with -1 expects descending order and takes the next larger threshold. Legacy approximate lookups use the last duplicate. XLOOKUP accepts -1 for next smaller and 1 for next larger, with optional reverse search. Check blanks, text keys and sorting before reuse.
 - Show Values As supports shares of row, column or grand total, running totals, percentage running totals, differences and percentage differences from the previous item. Use a single measure and a column field. Ordered calculations require a visible base field and complete cells in first-seen order. Running totals require Sum or Count. Percentages are fractions. Zero denominators leave blanks with a warning. An adjacent Value Field Settings dialog must match the measure.
-- A complete visible Sub can use local range aliases, one level of With, line continuations and appended A1 or R1C1 formula columns, including a seed with FillDown. Unsupported statements, loops, calls and partial ranges block translation. A visible procedure does not prove it ran. Check for missed lines and verify each proposed action.
+- A complete visible Sub can use local range aliases, one level of With, line continuations and appended A1 or R1C1 formula columns, including a seed with FillDown. Unsupported statements, nested loops, calls and partial ranges block translation. A visible procedure does not prove it ran. Check for missed lines and verify each proposed action.
 
 ## Try a lookup, recorded macro and pivot
 
@@ -29,7 +45,7 @@ Choose the main worksheet first. For a second sheet from that workbook, use **Ad
 
 - **Lookups** support exact XLOOKUP, VLOOKUP with FALSE or 0, and INDEX with MATCH using 0. Examples include `=IFNA(VLOOKUP(B2,Rates!$A$2:$C$50,3,FALSE),0)` and `=XLOOKUP(1,(Fees!A:A=A2)*(Fees!B:B=B2),Fees!C:C)`. Two to six paired equality conditions can share a row and lookup range. Literal fallbacks cover missing keys. Duplicate keys use the first match unless reverse XLOOKUP requests the last. Check the warning before rerunning on another file.
 - **PivotTables** need visible field assignments and an explicit aggregation. The reader combines adjacent setup frames when the later layout preserves prior fields. A pivot supports one column dimension and one measure, or multiple measures without a column dimension. It produces a flat table in first-seen order. Report filters need separate review.
-- **Macros** require the full, short procedure and the Visual Basic editor title in view. The reader accepts a restricted subset of full-table RemoveDuplicates, AutoFilter and Sort statements on an A1 region. Only proposed spreadsheet transformations can run. Unsupported statements, partial procedures or a Run Macro dialog require review. Check corrections to quotation marks. Never enable macros for Unsheet.
+- **Macros** require the complete procedure across one or more overlapping views with the Visual Basic editor title. The reader accepts a restricted subset of full-table RemoveDuplicates, AutoFilter and Sort statements on an A1 region. Only proposed spreadsheet transformations can run. Unsupported statements, partial procedures or a Run Macro dialog require review. Check corrections to quotation marks. Never enable macros for Unsheet.
 - **Limits** include 500 characters per field, with up to 3,000 for Macro controls and 500 per VBA line and 256 characters per formula. Capture headers and the cell address. Keep rows contiguous and use fixed ranges or structured references. Filtered rows, case-sensitive comparisons and ranges that move with each row may differ from Excel. XLSM is read as saved worksheet data. Embedded projects are never executed.
 
 ## Check a multi-step workflow

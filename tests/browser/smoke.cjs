@@ -82,6 +82,37 @@ const assert = require('node:assert/strict');
     console.log('Model selection, single-frame sampling and offline correction passed.');
     return;
   }
+  if (process.argv.includes('--stock')) {
+    await page.getByRole('button',{name:'Try a scrolling macro'}).click();
+    const gap=process.argv.includes('--gap');
+    const counts=[];
+    if (gap) {
+      // Simulate a missed scroll position. All images and model responses remain real.
+      await page.route('**/api/recordings/*/local',route=>{
+        const data=route.request().postDataJSON();
+        counts.push(data.frames.length);
+        if (counts.length===1) data.frames.splice(1,1);
+        return route.continue({postData:JSON.stringify(data)});
+      });
+    }
+    const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith(gap?'/propose':'/local'),{timeout:90000});
+    await page.getByRole('button',{name:'Read frames locally'}).click();
+    const review=await (await response).json();
+    if (gap) assert.deepEqual(counts,[3,1]);
+    assert.equal(review.reference_check?.matched,true,JSON.stringify(review.ambiguities));
+    assert.deepEqual(review.workflow.steps.map(step=>step.operation),['calculate','filter']);
+    assert.equal(review.observations.length,1);
+    await page.getByText('Correct frame readings').click();
+    const views=page.getByRole('button',{name:'View this part of the macro'});
+    assert.equal(await views.count(),3);
+    await views.last().click();
+    await page.getByRole('button',{name:'Review suggested workflow'}).click();
+    await page.getByRole('button',{name:'Run workflow'}).click();
+    await page.getByText('Verified against expected').waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('Verified scrolling inventory loop, filter and reference.');
+    return;
+  }
   const tiers=process.argv.includes('--tiers');
   const freight=process.argv.includes('--freight');
   if (process.argv.includes('--advanced') || freight || tiers) {
