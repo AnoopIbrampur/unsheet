@@ -35,6 +35,7 @@ class SqlCompilerTests(unittest.TestCase):
         for name, options, error in [
             ("parse_date", {"column": "a"}, "no equivalent"),
             ("calculate", {"column": "b", "expression": "a % 2"}, "remainder rules"),
+            ("calculate", {"column": "b", "expression": "excel_round(a, 2)"}, "Python export"),
             ("validate", {"columns": ["a"], "rule": "unique"}, "no equivalent"),
             ("conditional", {"column": "b", "source": "a", "operator": "is_null",
                              "then": True, "else": 3}, "mixed-type"),

@@ -87,7 +87,10 @@ class EngineTests(unittest.TestCase):
 
     def test_expression_restricts_language_and_resolves_schema(self):
         source = table(["x"], (1,))
-        for expression in ("x ** 2", "abs(x)", "x[0]", "x.real", "[x for x in []]"):
+        for expression in ("x ** 2", "abs(x)", "x[0]", "x.real", "[x for x in []]",
+                           "excel_abs(x, x)", "excel_round(x, x)", "excel_round(x, 13)",
+                           "excel_round(x, True)", "excel_min()", "excel_max(x, key=x)",
+                           "excel_min(x, open(x))"):
             with self.subTest(expression=expression), self.assertRaisesRegex(WorkflowError, "Expressions support"):
                 run(source, step("calculate", column="y", expression=expression))
         with self.assertRaisesRegex(WorkflowError, "Missing required columns"):

@@ -13,6 +13,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, TypedDict
 
@@ -404,6 +405,20 @@ def _expression(expression: str) -> ast.AST:
                 and node.func.id == "col" and not node.keywords and len(node.args) == 1
                 and isinstance(node.args[0], ast.Constant) and _string(node.args[0].value)):
             return
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+            name, args = node.func.id, node.args
+            if name == "excel_round" and len(args) == 2:
+                digits = args[1]
+                if isinstance(digits, ast.UnaryOp) and isinstance(digits.op, ast.USub):
+                    digits = digits.operand
+                if isinstance(digits, ast.Constant) and type(digits.value) is int and 0 <= digits.value <= 12:
+                    check(args[0])
+                    return
+            if ((name == "excel_abs" and len(args) == 1)
+                    or (name in {"excel_min", "excel_max"} and 1 <= len(args) <= 32)):
+                for child in args:
+                    check(child)
+                return
         if isinstance(node, ast.BinOp) and type(node.op) in ARITHMETIC:
             check(node.left)
             check(node.right)
@@ -420,6 +435,37 @@ def _expression(expression: str) -> ast.AST:
 def _compile_expression(node: ast.AST, table: Table) -> Callable[[list[Cell]], Cell]:
     if isinstance(node, ast.Constant):
         return lambda _row: node.value
+    if isinstance(node, ast.Call) and node.func.id != "col":
+        name = node.func.id
+        if name == "excel_round":
+            operand = _compile_expression(node.args[0], table)
+            precision = node.args[1]
+            places = -precision.operand.value if isinstance(precision, ast.UnaryOp) else precision.value
+            unit = Decimal(1).scaleb(-places)
+
+            def rounded(row):
+                value = operand(row)
+                if value is None:
+                    return None
+                # Excel rounds midpoint ties away from zero. Preserve the decimal
+                # spelling of inputs rather than rounding binary approximations.
+                with localcontext() as ctx:
+                    ctx.prec = 330
+                    number = Decimal(str(value)).quantize(unit, rounding=ROUND_HALF_UP)
+                result = int(number) if places <= 0 else float(number)
+                if not _cell(result):
+                    raise WorkflowError("Rounded value exceeds the numeric range.")
+                return result
+
+            return rounded
+        children = [_compile_expression(child, table) for child in node.args]
+        fn = {"excel_min": min, "excel_max": max, "excel_abs": lambda args: abs(args[0])}[name]
+
+        def numeric(row):
+            values = [child(row) for child in children]
+            return None if None in values else fn(values)
+
+        return numeric
     if isinstance(node, (ast.Name, ast.Call)):
         name = node.id if isinstance(node, ast.Name) else node.args[0].value
         index = _indices(table, [name])[0]

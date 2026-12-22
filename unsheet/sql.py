@@ -154,6 +154,8 @@ def _predicate(column: str, operator: str, value) -> str:
 def _arithmetic(node: ast.AST, columns: list[str]) -> str:
     if isinstance(node, ast.Constant):
         return _literal(node.value)
+    if isinstance(node, ast.Call) and node.func.id != "col":
+        raise SqlExportError("Use Python export to preserve Excel rounding and blank handling for numeric functions.")
     if isinstance(node, (ast.Name, ast.Call)):
         name = node.id if isinstance(node, ast.Name) else node.args[0].value
         _require(columns, [name])

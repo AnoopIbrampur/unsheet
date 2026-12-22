@@ -19,7 +19,7 @@ COMPARISONS = {
     "=": "equals", "<>": "not_equals", ">": "greater_than", "<": "less_than",
     ">=": "greater_than_or_equal", "<=": "less_than_or_equal",
 }
-BAD_FORMULA = "Use same-row arithmetic, SUM, AVERAGE or a simple IF. Review unsupported formulas manually."
+BAD_FORMULA = "Use same-row arithmetic, SUM, AVERAGE, ROUND, ABS, MIN, MAX or a simple IF. Review unsupported formulas manually."
 
 
 def _tokens(raw):
@@ -118,9 +118,24 @@ class _Parser:
 
     def aggregate(self):
         function = self.take().upper()
-        if function not in ("SUM", "AVERAGE"):
-            raise ProviderError(BAD_FORMULA)
         self.take("(")
+        if function == "ABS":
+            value = self.expression()
+            self.take(")")
+            return f"excel_abs({value})"
+        if function == "ROUND":
+            value = self.expression()
+            self.separate()
+            sign = -1 if self.current == "-" else 1
+            if self.current in ("+", "-"):
+                self.take()
+            if not self.current.isascii() or not self.current.isdigit() or int(self.current) > 12:
+                raise ProviderError("Use a whole number of decimal places between -12 and 12.")
+            places = sign * int(self.take())
+            self.take(")")
+            return f"excel_round({value}, {places})"
+        if function not in ("SUM", "AVERAGE", "MIN", "MAX"):
+            raise ProviderError(BAD_FORMULA)
         args = []
         while True:
             start = self.items[self.index][0]
@@ -145,6 +160,8 @@ class _Parser:
                 self.take()
                 break
             self.separate()
+        if function in ("MIN", "MAX"):
+            return "excel_" + function.lower() + "(" + ", ".join(args) + ")"
         total = "(" + " + ".join(args) + ")"
         if len(total) > 256:
             raise ProviderError("Expanded formula exceeds 256 characters.")
@@ -219,5 +236,11 @@ def formula_step(target, raw, columns, table=None):
     """Map a visible formula to a step. Supply the current table for value checks."""
     parser = _Parser(raw, columns, table)
     if parser.current.upper() == "IF":
-        return parser.conditional(target)
-    return {"operation": "calculate", "column": target, "expression": parser.arithmetic()}
+        step = parser.conditional(target)
+        references = {step["source"]}
+    else:
+        step = {"operation": "calculate", "column": target, "expression": parser.arithmetic()}
+        references = parser.references
+    if target in references:
+        raise ProviderError("The formula refers to its own destination. Check the cell and header.")
+    return step

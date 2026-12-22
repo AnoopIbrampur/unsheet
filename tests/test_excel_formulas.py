@@ -64,3 +64,17 @@ class ExcelFormulaTests(unittest.TestCase):
         self.assertEqual(arithmetic("=AA2+AB2", columns), 'col("Field 26") + col("Field 27")')
         with self.assertRaises(ProviderError):
             arithmetic("=SUM(A2:AB2)", columns)
+
+    def test_numeric_functions_and_decimal_ties(self):
+        self.assertEqual(self.calculated("=ROUND(B2*0.0625,1)"), [2.5, 1.3])
+        self.assertEqual(self.calculated("=ROUND(-B2*0.0625;1)"), [-2.5, -1.3])
+        self.assertEqual(self.calculated("=ROUND(B2+C2,-1)"), [50, 20])
+        self.assertEqual(self.calculated("=ABS(MIN(B2:C2)-MAX(B2,C2))"), [30, 16])
+        self.assertEqual(self.calculated("=ROUND(MAX(0,B2*(1-D2)),2)"), [30, 18])
+        for expression in ("=ROUND(B2)", "=ROUND(B2,20)", "=ROUND(B2,1.5)", "=ROUND(B2,C2)",
+                           "=ABS(B2,C2)", "=MIN(B2:C3)", "=MAX()", "=MAX(B2,open(C2))"):
+            with self.subTest(expression=expression), self.assertRaises(ProviderError):
+                self.calculated(expression)
+        for expression in ("=B2+1", "=IF(B2>0,1,0)"):
+            with self.assertRaisesRegex(ProviderError, "own destination"):
+                formula_step("Unit Price", expression, self.columns, self.table)
