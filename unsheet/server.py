@@ -423,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
             example = query.get("example", ["recording"])[0]
-            if example not in ("recording", "formula", "excel", "complex", "advanced"):
+            if example not in ("recording", "formula", "excel", "complex", "advanced", "tiers"):
                 raise RequestError("Choose the sales, formula or Excel recording.")
             video = "sales-recording.mp4" if example == "recording" else f"{example}-recording.mp4"
             entries = []
@@ -431,10 +431,10 @@ class Handler(BaseHTTPRequestHandler):
                 stem = "formula" if folder == "datasets" and example in ("excel", "complex") else example
                 table = intake.parse((root / "examples" / folder / f"{stem}.csv").read_bytes(), f"{stem}.csv")
                 entries.append((f"{stem}-{folder}.csv", table, _descriptor(table), stem + ":" + folder))
-            if example == "advanced":
-                path = root / "examples" / "datasets" / "territories.csv"
+            if example in ("advanced", "tiers"):
+                path = root / "examples" / "datasets" / ("thresholds.csv" if example == "tiers" else "territories.csv")
                 rates = intake.parse(path.read_bytes(), path.name)
-                entries.append((path.name, rates, _descriptor(rates), "advanced:territories"))
+                entries.append((path.name, rates, _descriptor(rates), example + ":" + path.stem))
             source, expected, *additional = self.store.add_demo_files(entries)
             data = (root / "docs/media" / video).read_bytes()
             recording = self.store.add_recording(inspect_recording(video, data), data)
@@ -460,7 +460,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and action == "media":
                 return self._media(data, metadata["content_type"])
             if self.command == "POST" and action in ("local", "propose"):
-                payload = self._body(12_500_000 if action == "local" else MAX_JSON)
+                payload = self._body(12_500_000 if action == "local" else 2 * MAX_JSON)
                 bindings = _bindings(payload.get("inputs")).copy()
                 primary = payload.get("primary", "input" if "input" in bindings else next(iter(bindings)))
                 if not isinstance(primary, str) or primary not in bindings:

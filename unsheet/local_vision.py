@@ -112,7 +112,57 @@ def _validated_frames(frames, duration, limit=8):
 def _extract_text(result):
     if not isinstance(result, dict) or any(not isinstance(result.get(field), str) for field in TEXT_FIELDS):
         raise ProviderError("The local model did not return readable frame evidence.")
-    return tuple(result[field].strip()[:500] for field in TEXT_FIELDS)
+    macro = _slug(result["heading"]) == "macro"
+    for field in TEXT_FIELDS:
+        limit = macro_evidence.MAX_CONTROLS if macro and field == "controls" else 500
+        if len(result[field]) > limit:
+            raise ProviderError(f"Each evidence field is limited to {limit} characters.")
+    return tuple(result[field].strip() for field in TEXT_FIELDS)
+
+
+def _advance(columns, actions):
+    for step in actions:
+        columns = _next_columns(columns, step)
+        if not columns or len(set(columns)) != len(columns):
+            raise ProviderError("This action would leave empty or duplicate column names.")
+    return columns
+
+
+def _retry_lookup(reading, image, reader, columns, tables):
+    """Recover missing separators only if the complete enlarged formula binds."""
+    controls = reading["controls"]
+    if reading["heading"] != "Calculated column" or not re.search(r"XLOOKUP\s*\(", controls, re.I):
+        return reading
+    try:
+        original = _actions(_extract_text(reading), columns, None, tables)[0]
+        # A missing comma can turn a match mode into a valid fallback.
+        if original.get("fallback") not in (-1, 1) and "match" not in original:
+            return reading
+    except (ProviderError, WorkflowError):
+        original = None
+    closer = excel_evidence.extract(reader(image, enlarge=True), columns)
+    if closer["heading"] != reading["heading"] or closer["subtitle"] != reading["subtitle"]:
+        return reading
+    before, _, raw = controls.partition("\nFormula: ")
+    after, _, revised = closer["controls"].partition("\nFormula: ")
+    if original:
+        try:
+            alternate = _actions(_extract_text(closer), columns, None, tables)[0]
+        except (ProviderError, WorkflowError):
+            return reading
+        if alternate != original:
+            return dict(reading, heading="Check formula bar",
+                        subtitle="Two readings disagree. Verify match mode and fallback. Enlarged reading " + revised)
+        return reading
+    if (before != after or not raw or '"' in raw or revised.count(",") <= raw.count(",")
+            or revised.replace(",", "") != raw.replace(",", "")):
+        return reading
+    try:
+        if _actions(_extract_text(closer), columns, None, tables)[0]["operation"] == "lookup":
+            return dict(closer, subtitle=closer["subtitle"] + " Verify separators. First reading " + raw)
+    except (ProviderError, WorkflowError):
+        pass
+    return reading
 
 
 def _control_step(heading, evidence, columns, table=None, tables=None):
@@ -266,6 +316,29 @@ def _preview(table, steps, tables):
     return table, context.warnings
 
 
+def _check_visible_lookup(reading, lines, step, tables):
+    """A valid formula may have the wrong match direction. Never fit it to screen values."""
+    table = next(iter(tables.values()))
+    if step["column"] in table["columns"]:
+        return reading
+    visible = excel_evidence.visible_labels(lines, table, step["column"])
+    if len(visible) < 2:
+        return reading
+    right = tables[step["right"]]
+    pos = right["columns"].index(step["result"])
+    labels = {row[pos] for row in right["rows"] if isinstance(row[pos], str)}
+    indices = [index for index, label in visible.items() if label in labels]
+    if len(indices) < 2:
+        return reading
+    sample = dict(table, rows=[table["rows"][i] for i in indices])
+    predicted, _ = _preview(sample, [step], tables)
+    if any(row[-1] != visible[i] for row, i in zip(predicted["rows"], indices)):
+        return dict(reading, heading="Check formula bar",
+                    subtitle="Lookup results disagree with the visible sheet. Check the match direction, "
+                             "source rows and lookup table before confirming as Calculated column.")
+    return dict(reading, subtitle=reading["subtitle"] + f" Matched {len(indices)} visible result labels.")
+
+
 def _transcribe(frame, model):
     heading, subtitle, controls = _extract_text(read_frame(frame["image"], model))
     # Retry only empty dialogs. Never replace a partially read value with a guess.
@@ -310,7 +383,9 @@ def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None)
                     break
                 if native:
                     lines = reader(frame["image"])
-                    reading = excel_evidence.extract(lines, columns)
+                    reading = excel_evidence.extract(
+                        lines, columns, retry_macro=lambda: excel_evidence.extract(
+                            reader(frame["image"], enlarge=True), columns))
                     # Retry only unresolved controls. A different dialog in the
                     # enlarged image cannot replace the original evidence.
                     retry = {"Check filter column": "Filter rows",
@@ -319,12 +394,16 @@ def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None)
                         closer = excel_evidence.extract(reader(frame["image"], enlarge=True), columns)
                         if closer["heading"] == retry and excel_evidence.consistent(reading, closer, lines):
                             reading = closer
+                    else:
+                        reading = _retry_lookup(reading, frame["image"], reader, columns, tables)
                     readings.append(reading | {"time": frame["time"]})
                     try:
-                        step = _actions(_extract_text(reading), columns, None, tables)[0]
-                        updated = _next_columns(columns, step)
-                        if updated and len(set(updated)) == len(updated):
-                            columns = updated
+                        actions = _actions(_extract_text(reading), columns, None, tables)
+                        if not prior and len(readings) == 1 and actions[0]["operation"] == "lookup":
+                            reading = _check_visible_lookup(reading, lines, actions[0], tables)
+                            readings[-1].update(reading)
+                        if reading["heading"] != "Check formula bar":
+                            columns = _advance(columns, actions)
                     except (WorkflowError, ProviderError):
                         pass  # The final pass below reports unresolved timestamps.
                 else:
@@ -402,14 +481,15 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
     blocked = False
     macro_seen = False
     readable = 0
-    for i, item in enumerate(readings):
+    for item in readings:
+        _extract_text(item)  # Validate original fields before combining any dialogs.
+    timeline = pivot_evidence.linked_layouts(readings)
+    for i, item in enumerate(timeline):
         time = item.get("time") if isinstance(item, dict) else None
         if type(time) not in (int, float) or not previous_time < time <= metadata["duration"] + 0.05 or time < 0:
             raise ProviderError("Readings must be in timestamp order within the recording.")
         previous_time = time
         evidence = _extract_text(item)
-        if any(len(item[key]) > 500 for key in TEXT_FIELDS):
-            raise ProviderError("Each evidence field is limited to 500 characters.")
         heading, subtitle, controls = evidence
         if any(evidence):
             readable += 1
@@ -417,7 +497,7 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
             observations[-1]["timestamp_end"] = time
             continue
         previous_evidence = evidence
-        if pivot_evidence.building(item, readings[i+1:]):
+        if pivot_evidence.building(item, timeline[i+1:]):
             observations.append({
                 "timestamp_start": time, "timestamp_end": time, "observed_action": "Building PivotTable",
                 "evidence": controls + "\nIncluded in the next layout.", "proposed_operation": None,
@@ -445,24 +525,23 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
                 "name": "Recording draft", "inputs": inputs,
                 "steps": actions,
             })["steps"]
-            converted = _next_columns(columns, checked[0])
-            if not converted or len(set(converted)) != len(converted):
-                raise ProviderError("This action would leave empty or duplicate column names.")
+            converted = _advance(columns, checked)
             operation = checked[0]["operation"]
-            is_formula = operation in ("calculate", "conditional", "lookup")
-            target = checked[0].get("column")
+            repeated = False
             for part in checked:
                 field = part.get("column")
                 if part["operation"] == "filter" and field in filters and filters[field][0] != part:
                     blocked = True
                     raise ProviderError(f"Filter for {field!r} changed since {filters[field][1]:.1f}s. "
                                         "Check which setting was applied and skip the other reading.")
-            if is_formula and target in formulas:
-                old, when = formulas[target]
-                if old != checked:
-                    blocked = True
-                    raise ProviderError(f"Different formulas for {target!r} at {when:.1f}s and {time:.1f}s. "
-                                        "Skip the obsolete reading or correct it and rebuild.")
+                if part["operation"] in ("calculate", "conditional", "lookup") and field in formulas:
+                    old, when = formulas[field]
+                    if old != part or len(checked) != 1:
+                        blocked = True
+                        raise ProviderError(f"Different formulas for {field!r} at {when:.1f}s and {time:.1f}s. "
+                                            "Skip the obsolete reading or correct it and rebuild.")
+                    repeated = True
+            if repeated:
                 preview["repeated_formula"] = True
             elif checked == previous_step:
                 ambiguities.append(f"{time:.1f}s · Repeated action merged. Check whether it should run twice.")
@@ -486,9 +565,9 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
                 for part in checked:
                     if part["operation"] == "filter":
                         filters[part["column"]] = part, time
-                if is_formula:
-                    formulas[target] = checked, time
-                elif operation in {"group_by", "pivot"}:
+                    if part["operation"] in ("calculate", "conditional", "lookup"):
+                        formulas[part["column"]] = part, time
+                if operation in {"group_by", "pivot"}:
                     formulas.clear()
                     filters.clear()
                 elif operation in {"rename", "select", "drop"}:
@@ -524,6 +603,8 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
             assumptions.append("Check lookup sheets, row bounds, duplicate keys and missing values. Row 1 is the header.")
         if any(step["operation"] == "pivot" for step in steps):
             assumptions.append("The pivot is a flat table in source order. Confirm grouping, totals and report filters.")
+        if any(step.get("show_as") for step in steps):
+            assumptions.append("Percentages are fractions. Check first-seen item order for running totals and changes.")
         if any(step["operation"] in ("calculate", "conditional") for step in steps):
             assumptions.append("Check each formula. Cell letters use the current column order starting at A, "
                                "with one header row. Verify fill-down, numeric cells and the capitalization of IF comparisons.")

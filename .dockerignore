@@ -18,3 +18,7 @@
 !examples/datasets/advanced.csv
 !examples/datasets/territories.csv
 !examples/expected_outputs/advanced.csv
+!examples/datasets/tiers.csv
+!examples/datasets/thresholds.csv
+!examples/expected_outputs/tiers.csv
+!docs/media/tiers-recording.mp4

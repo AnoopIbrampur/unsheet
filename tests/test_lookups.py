@@ -1,4 +1,4 @@
-"""Exact spreadsheet lookups should keep the left row count and order."""
+"""Spreadsheet lookups should keep the left row count and order."""
 import unittest
 
 from unsheet.engine import WorkflowError, execute, validate_workflow
@@ -69,9 +69,9 @@ class LookupTests(unittest.TestCase):
                 self.apply("=IFNA(VLOOKUP(B2,Price_List!A:C,3,FALSE),0)")
 
     def test_unsafe_or_ambiguous(self):
-        for formula in ("=VLOOKUP(B2,Price_List!A:C,3)", "=VLOOKUP(B2,Price_List!A:C,3,TRUE)",
-                        "=VLOOKUP(B2,Price_List!A:C,4,0)", "=INDEX(Price_List!C:C,MATCH(B2,Price_List!A:A))",
-                        "=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,,1)", "=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,,0,2)",
+        for formula in ("=VLOOKUP(B2,Price_List!A:C,3,)", "=VLOOKUP(B2,Price_List!A:C,3,2)",
+                        "=VLOOKUP(B2,Price_List!A:C,4,0)", "=INDEX(Price_List!C:C,MATCH(B2,Price_List!A:A,2))",
+                        "=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,,2)", "=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,,0,2)",
                         "=XLOOKUP(B2,Price_List!A2:A3,Price_List!C3:C4)", "=VLOOKUP(B2,Unknown!A:C,2,FALSE)",
                         "=VLOOKUP($B$2,Price_List!A:C,3,0)", "=VLOOKUP(B2,'[Book]Price List'!A:C,3,0)",
                         "=IFERROR(VLOOKUP(B2,Price_List!A:C,3,0),SHELL())",
@@ -114,3 +114,53 @@ class LookupTests(unittest.TestCase):
         broken = self.step("=VLOOKUP(B2,Price_List!A:C,3,0)") | {"extra_keys":["Name"]}
         with self.assertRaises(WorkflowError):
             validate_workflow(self.workflow(broken))
+
+    def thresholds(self):
+        self.tables["orders"]["rows"] = list(map(list, enumerate([-5,0,4.99,5,6,10,15])))
+        self.tables["Price_List"]["rows"] = [[0,"a",10],[5,"b",20],[5,"c",21],[10,"d",30]]
+
+    def prices(self, expression):
+        return [row[-1] for row in self.apply(expression)["output"]["rows"]]
+
+    def test_xlookup_thresholds_unsorted_and_reverse(self):
+        self.thresholds()
+        rates = self.tables["Price_List"]["rows"]
+        rates[0], rates[3] = rates[3], rates[0]
+        for direction, tie in ((1,20),(-1,21)):
+            base = '=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,"none",'
+            self.assertEqual(self.prices(base + f"-1,{direction})"), ["none",10,10,tie,tie,30,30])
+            self.assertEqual(self.prices(base + f"1,{direction})"), [10,10,tie,tie,30,30,"none"])
+        with self.assertRaisesRegex(WorkflowError, "not found"):
+            self.apply("=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,,-1)")
+        result = self.apply("=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,0,-1)")
+        self.assertIn("next lower threshold for 3 rows", " ".join(result["warnings"]))
+
+    def test_legacy_sort_requirements_and_bounds(self):
+        self.thresholds()
+        for expression in ("VLOOKUP(B2,Price_List!A:C,3)", "VLOOKUP(B2,Price_List!A:C,3,TRUE)",
+                           "VLOOKUP(B2,Price_List!A:C,3,1)", "INDEX(Price_List!C:C,MATCH(B2,Price_List!A:A,1))",
+                           "INDEX(Price_List!C:C,MATCH(B2,Price_List!A:A))"):
+            self.assertEqual(self.prices(f"=IFNA({expression},-1)"), [-1,10,10,21,21,30,30])
+        self.assertEqual(self.prices("=IFNA(VLOOKUP(B2,Price_List!$A$2:$C$3,3,TRUE),-1)"),
+                         [-1,10,10,20,20,20,20])
+        ceiling = "=IFERROR(INDEX(Price_List!C:C,MATCH(B2,Price_List!A:A,-1)),-1)"
+        with self.assertRaisesRegex(WorkflowError, "descending"):
+            self.apply(ceiling)
+        self.tables["Price_List"]["rows"].reverse()
+        self.assertEqual(self.prices(ceiling), [10,10,20,20,30,30,-1])
+        with self.assertRaisesRegex(WorkflowError, "ascending"):
+            self.apply("=IFNA(VLOOKUP(B2,Price_List!A:C,3,TRUE),0)")
+
+    def test_reject_ambiguous_thresholds(self):
+        for role,col in (("Price_List",0),("orders",1)):
+            for invalid in ("0",True,None):
+                self.thresholds()
+                self.tables[role]["rows"][0][col] = invalid
+                with self.assertRaises(WorkflowError):
+                    self.apply("=XLOOKUP(B2,Price_List!A:A,Price_List!C:C,0,1)")
+        with self.assertRaises(ProviderError):
+            self.step("=XLOOKUP(1,(Price_List!A:A=B2)*(A2=Price_List!B:B),Price_List!C:C,,1)")
+        step = self.step("=VLOOKUP(B2,Price_List!A:C,3,TRUE)")
+        for change in ({"match":"random"},{"search":"first"},{"extra_sources":["Order"],"extra_keys":["Name"]}):
+            with self.assertRaises(WorkflowError):
+                validate_workflow(self.workflow(step | change))

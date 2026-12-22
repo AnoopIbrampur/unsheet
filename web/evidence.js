@@ -8,8 +8,8 @@ export function readingEditor(review, button) {
     ${review.readings.map((reading,i)=>`<fieldset>
       <legend>Frame ${i+1} · ${reading.time.toFixed(2)}s</legend>
       <label class="consent"><input type="checkbox" data-skip="${i}" ${reading.skip?'checked':''}> Skip this frame</label>
-      ${['heading','subtitle','controls'].map(key=>`<label class="field">${key === 'controls'?'Controls (one label: value per line)':key==='heading'?'Action or caption':'Subtitle'}
-        <textarea rows="${key==='controls'?3:1}" maxlength="500" data-reading="${i}" data-key="${key}">${esc(reading[key])}</textarea></label>`).join('')}
+      ${['heading','subtitle','controls'].map(key=>`<label class="field">${key === 'controls'?'Controls or visible VBA procedure':key==='heading'?'Action or caption':'Subtitle'}
+        <textarea rows="${key==='controls'?(reading.heading==='Macro'?9:3):1}" maxlength="${key==='controls'?3000:500}" data-reading="${i}" data-key="${key}">${esc(reading[key])}</textarea></label>`).join('')}
     </fieldset>`).join('')}
     ${button('rebuild-readings','Rebuild suggestion','workflow','light')}
     </details>`;

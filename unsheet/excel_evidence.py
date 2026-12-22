@@ -222,12 +222,12 @@ def consistent(original, closer, lines):
             and original["controls"] == f"Operator: {operator}\nValue: {value}")
 
 
-def extract(lines, columns):
+def extract(lines, columns, *, retry_macro=None):
     lines = sorted((dict(item, text=item["text"].strip()) for item in lines if item["text"].strip()),
                    key=lambda r: (r["y"],r["x"]))
     if not lines:
         return _reading()
-    dialog = (macro_evidence.extract(lines, columns) or pivot_evidence.extract(lines, columns)
+    dialog = (macro_evidence.extract(lines, columns, retry_macro) or pivot_evidence.extract(lines, columns)
               or _filter_dialog(lines, columns) or _sort_dialog(lines, columns))
     if dialog:
         return dialog
@@ -267,3 +267,38 @@ def extract(lines, columns):
         if title["y"] < .32 and title["h"] >= .045 and below:
             return _reading(title["text"], below[0]["text"])
     return _reading()
+
+
+def visible_labels(lines, table, target):
+    """Corroborate an appended text result using a row number and leading ID.
+
+    OCR can join adjacent cells. Accept only complete ID tokens and isolated
+    left-aligned labels under the destination header. Never infer a step here.
+    """
+    headers = [r for r in lines if r["text"].strip() == target and r["confidence"] >= .8]
+    if len(headers) != 1:
+        return {}
+    header = headers[0]
+    strip = _row(lines, header)
+    if [r["text"].strip() for r in strip][-len(table["columns"])-1:] != table["columns"] + [target]:
+        return {}
+    first = strip[-len(table["columns"])-1]
+    matches = {}
+    for anchor in lines:
+        text = anchor["text"].strip()
+        if (anchor["x"] >= first["x"] or anchor["y"] <= header["y"]
+                or anchor["confidence"] < .8 or not re.fullmatch(r"[1-9][0-9]{0,6}", text)):
+            continue
+        index = int(text) - 2
+        if not 0 <= index < len(table["rows"]):
+            continue
+        key = table["rows"][index][0]
+        if key is None or not re.fullmatch(r"[\w-]+", str(key)):
+            continue
+        cells = [r for r in _row(lines, anchor) if r["x"] >= first["x"] - .005 and r["confidence"] >= .8]
+        if len(cells) < 2 or cells[0]["text"].strip().split(" ")[0] != str(key):
+            continue
+        labels = [r["text"].strip() for r in cells[1:] if abs(r["x"] - header["x"]) < .006]
+        if len(labels) == 1:
+            matches[index] = labels[0]
+    return matches

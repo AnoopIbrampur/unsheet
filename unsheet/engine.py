@@ -599,18 +599,24 @@ def _group_by(table, step, _context):
 EXCEL_ROW = Field(lambda n: type(n) is int and 1 <= n <= 1048576, "an Excel row number", False)
 
 
-@operation("lookup", "Look up an exact key", right=Field(_string, "an input identifier"),
+@operation("lookup", "Look up a key", right=Field(_string, "an input identifier"),
            source=COLUMN, key=COLUMN, result=COLUMN, column=COLUMN, start_row=EXCEL_ROW, end_row=EXCEL_ROW,
            extra_sources=OPTIONAL_COLUMNS, extra_keys=OPTIONAL_COLUMNS,
            fallback=Field(_cell, "a scalar fallback", False), search=_choice("first", "last", required=False),
+           match=_choice("exact", "floor", "ceiling", required=False),
            syntax=_choice("exact", "legacy", required=False))
 def _lookup(table, step, context):
+    from bisect import bisect_left, bisect_right
+
     right = context.inputs[step["right"]]
     sources = _indices(table, [step["source"], *step.get("extra_sources", [])])
     matches = _indices(right, [step["key"], *step.get("extra_keys", [])])
     result = _indices(right, [step["result"]])[0]
     start, end = step.get("start_row", 2), step.get("end_row", 1048576)
-    reverse = step.get("search") == "last"
+    mode = step.get("match", "exact")
+    approximate = mode != "exact"
+    ordered = approximate and step.get("syntax") == "legacy"
+    reverse = ordered or step.get("search") == "last"
     if start > 2 or end < 1048576:
         context.warnings.append(f"Lookup uses a fixed range on rows {start}–{end}. "
                                 "Confirm a single header, contiguous data and no sliding ranges.")
@@ -621,12 +627,26 @@ def _lookup(table, step, context):
 
     index = {}
     duplicates = 0
-    if start == 1:
+    previous = None
+    # Numeric thresholds use the data rows only. Do not compare a text
+    # header or silently treat an empty threshold as zero.
+    if start == 1 and not approximate:
         index[key([right["columns"][i] for i in matches])] = right["columns"][result]
     for row in right["rows"][max(0, start - 2):end - 1]:
-        if any(row[i] is None for i in matches):
-            continue
-        code = key([row[i] for i in matches])
+        if approximate:
+            code = row[matches[0]]
+            if not _is_number(code):
+                raise WorkflowError("Approximate lookups require numeric thresholds without blanks.")
+            if ordered and previous is not None:
+                if mode == "floor" and code < previous:
+                    raise WorkflowError("Check the threshold table. This lookup requires ascending keys.")
+                if mode == "ceiling" and code > previous:
+                    raise WorkflowError("Check the threshold table. This lookup requires descending keys.")
+            previous = code
+        else:
+            if any(row[i] is None for i in matches):
+                continue
+            code = key([row[i] for i in matches])
         if code in index:
             duplicates += 1
             if not reverse:
@@ -635,17 +655,31 @@ def _lookup(table, step, context):
     if duplicates:
         context.warnings.append(f"Lookup found {duplicates:,} repeated keys. "
                                 f"Used the {'last' if reverse else 'first'} matching row.")
-    missing = blanks = 0
+    thresholds = sorted(index) if approximate else []
+    if approximate and not thresholds:
+        raise WorkflowError("No numeric thresholds in the selected lookup range.")
+    missing = blanks = neighbors = 0
 
     def resolve(row):
-        nonlocal missing, blanks
+        nonlocal missing, blanks, neighbors
         values = [row[i] for i in sources]
         if any(value is None or value == "" for value in values):
             raise WorkflowError("Check blank lookup keys before matching.")
         if step.get("syntax") == "legacy" and any(
                 isinstance(value, str) and any(ch in value for ch in "*?~") for value in values):
             raise WorkflowError("Wildcard VLOOKUP and MATCH keys require manual review.")
-        code = key(values)
+        if approximate:
+            code = values[0]
+            if not _is_number(code):
+                raise WorkflowError("Approximate lookups require a numeric source column.")
+            if code not in index:
+                pos = (bisect_right(thresholds, code) - 1 if mode == "floor"
+                       else bisect_left(thresholds, code))
+                if 0 <= pos < len(thresholds):
+                    code = thresholds[pos]
+                    neighbors += 1
+        else:
+            code = key(values)
         if code not in index:
             if "fallback" not in step:
                 raise WorkflowError("Lookup key not found. Check the range or specify a missing-key fallback.")
@@ -657,6 +691,10 @@ def _lookup(table, step, context):
         return index[code]
 
     output = _derive(table, step["column"], resolve)
+    if approximate:
+        direction = "lower" if mode == "floor" else "higher"
+        context.warnings.append(f"Check approximate matching. Used the next {direction} threshold "
+                                f"for {neighbors:,} rows. Confirm the intended direction.")
     if missing:
         context.warnings.append(f"Lookup used the fallback for {missing:,} unmatched rows.")
     if blanks:
@@ -751,10 +789,87 @@ def _unpivot(table, step, _context):
     ])
 
 
+PIVOT_SHARES = ("percent_row", "percent_column", "percent_grand")
+PIVOT_RUNNING = ("running_total", "percent_running")
+PIVOT_CHANGES = ("difference", "percent_difference")
+
+
+def _check_pivot(step):
+    mode, base = step.get("show_as"), step.get("base_field")
+    if mode in PIVOT_RUNNING + PIVOT_CHANGES:
+        if base != step["names_from"] and step["columns"] != [base]:
+            raise WorkflowError("Use the column field or a single row field as the pivot base.")
+        if mode in PIVOT_RUNNING and step.get("function", "sum") not in ("sum", "count"):
+            raise WorkflowError("Use sum or count for running totals.")
+    elif base is not None:
+        raise WorkflowError("Only running totals or changes can specify a base field.")
+
+
+def _pivot_display(step, grouped, labels, matrix, context):
+    """Transform aggregated cells. Derive denominators from the underlying records."""
+    mode = step["show_as"]
+    function = step.get("function", "sum")
+    if any(v is not None and not _is_number(v) for row in matrix for v in row):
+        raise WorkflowError("Show Values As requires numeric aggregates.")
+    zeros = 0
+
+    def ratio(value, total):
+        nonlocal zeros
+        if value is None or total is None:
+            return None
+        if total == 0:
+            zeros += 1
+            return None
+        return value / total
+
+    if mode == "percent_grand":
+        total = _aggregate(function, [v for _, cells in grouped.values() for values in cells.values() for v in values])
+        for row in matrix:
+            row[:] = [ratio(v, total) for v in row]
+    elif mode == "percent_row":
+        for row, (_, cells) in zip(matrix, grouped.values()):
+            total = _aggregate(function, [v for values in cells.values() for v in values])
+            row[:] = [ratio(v, total) for v in row]
+    elif mode == "percent_column":
+        for i, label in enumerate(labels):
+            total = _aggregate(function, [v for _, cells in grouped.values() for v in cells.get(label, ())])
+            for row in matrix:
+                row[i] = ratio(row[i], total)
+    else:
+        context.warnings.append("Pivot comparisons follow first-seen order. Confirm the order of the base field.")
+        across = step["base_field"] == step["names_from"]
+        for i in range(len(matrix) if across else len(labels)):
+            series = matrix[i].copy() if across else [row[i] for row in matrix]
+            if any(v is None for v in series):
+                raise WorkflowError("Check missing pivot cells before applying ordered calculations.")
+            total = sum(series) if mode == "percent_running" else None
+            cumulative = 0
+            for j, value in enumerate(series):
+                if mode in PIVOT_RUNNING:
+                    cumulative += value
+                    result = cumulative if total is None else ratio(cumulative, total)
+                elif not j:
+                    result = None
+                else:
+                    previous = series[j-1]
+                    change = value - previous
+                    result = change if mode == "difference" else ratio(change, previous)
+                if across:
+                    matrix[i][j] = result
+                else:
+                    matrix[j][i] = result
+    if any(not _cell(value) for row in matrix for value in row):
+        raise WorkflowError("Pivot calculation exceeded the numeric range.")
+    if zeros:
+        context.warnings.append(f"Zero denominators left {zeros:,} pivot cells blank.")
+
+
 @operation("pivot", "Pivot values into columns", columns=Field(_strings, "distinct grouping columns"),
            names_from=COLUMN, values_from=COLUMN, function=_choice("sum", "mean", "count", "unique_count",
-                                                                  "min", "max", "median", required=False))
-def _pivot(table, step, _context):
+                                                                  "min", "max", "median", required=False),
+           show_as=_choice(*PIVOT_SHARES, *PIVOT_RUNNING, *PIVOT_CHANGES, required=False),
+           base_field=Field(_string, "a column name", False))
+def _pivot(table, step, context):
     fixed = _indices(table, step["columns"])
     names, values = _indices(table, [step["names_from"], step["values_from"]])
     labels = {}
@@ -772,10 +887,12 @@ def _pivot(table, step, _context):
         cells[code].append(row[values])
     _size(len(fixed) + len(labels), len(grouped))
     function = step.get("function", "sum")
-    return _table(step["columns"] + list(labels.values()), [
-        key + [_aggregate(function, cells.get(label, [])) if label in cells else None for label in labels]
-        for key, cells in grouped.values()
-    ])
+    matrix = [[_aggregate(function, cells[label]) if label in cells else None for label in labels]
+              for _, cells in grouped.values()]
+    if step.get("show_as"):
+        _pivot_display(step, grouped, labels, matrix, context)
+    return _table(step["columns"] + list(labels.values()),
+                  [key + row for (key, _), row in zip(grouped.values(), matrix)])
 
 
 @operation("conditional", "Create a conditional column", column=COLUMN, source=COLUMN,
@@ -900,12 +1017,19 @@ def _validate_step(original: Any, position: int, ids: set[str]) -> dict[str, Any
             raise WorkflowError(f"{key!r} must be short text.")
     if "input" in step and (position != 1 or not _string(step["input"]) or step["input"] not in ids):
         raise WorkflowError("Only the first step can select a declared starting input.")
+    if name == "pivot":
+        _check_pivot(step)
     if name in {"filter", "conditional"}:
         _check_match(step)
     if name == "calculate":
         _expression(step["expression"])
     if name == "lookup":
         sources = [step["source"], *step.get("extra_sources", [])]
+        if step.get("match", "exact") != "exact":
+            if len(sources) != 1:
+                raise WorkflowError("Threshold matching requires one numeric key.")
+            if step.get("syntax") == "legacy" and step.get("search") == "first":
+                raise WorkflowError("Legacy threshold matching uses the last duplicate.")
         keys = [step["key"], *step.get("extra_keys", [])]
         if (len(sources) != len(keys) or len(keys) > 6 or len(set(keys)) != len(keys)
                 or len(set(sources)) != len(sources)):

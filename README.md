@@ -45,7 +45,9 @@ Watch the [44-second captioned walkthrough](docs/media/unsheet-tour.mp4) or open
 
 ## Try local video analysis without an API key
 
-On a Mac with developer tools, open [New workflow](http://127.0.0.1:8765/app#new) and choose **Try lookup and pivot → Read frames locally**. The simulated recording maps seven orders to regions, removes a duplicate, keeps Open orders and summarizes sales by quarter. Review the translated steps and reference check before running. The recording shows a short VBA procedure. Unsheet never runs it.
+On a Mac with developer tools, choose **[New workflow](http://127.0.0.1:8765/app#new) → Try pricing tiers → Read frames locally**. The [11-second recording](docs/media/tiers-recording.mp4) combines a Microsoft Excel capture of synthetic invoices with simulated VBA and pivot screens. Verify the four suggested steps. The Low tier should show 75% for January and 25% for February, stored as 0.75 and 0.25.
+
+For an exact lookup, open [New workflow](http://127.0.0.1:8765/app#new) and choose **Try lookup and pivot → Read frames locally**. The simulated recording maps seven orders to regions, removes a duplicate, keeps Open orders and summarizes sales by quarter. Review the translated steps and reference check before running. The recording shows a short VBA procedure. Unsheet never runs it.
 
 Choose **Try multi-step Excel → Read frames locally** on a Mac with Xcode Command Line Tools. Check the seven-step draft against the included reference before running. The [local recording guide](docs/LOCAL_VISION.md) explains repeated formulas, filter changes and the two sort levels.
 

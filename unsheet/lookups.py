@@ -1,11 +1,11 @@
-"""Parse exact-match Excel lookups against explicitly bound input roles."""
+"""Parse exact and numeric threshold Excel lookups against explicitly bound input roles."""
 
 import re
 
 from .engine import _cell
 from .providers import ProviderError
 
-_BAD = ("Check the lookup. Use exact XLOOKUP, VLOOKUP with FALSE, or INDEX with MATCH(...,0). "
+_BAD = ("Check the lookup. Use XLOOKUP, VLOOKUP or INDEX/MATCH with an explicit supported match mode. "
         "Bind the referenced worksheet as a separate input with its sheet name as the role.")
 _CALL = re.compile(r"(?:_xlfn\.)?(XLOOKUP|VLOOKUP|INDEX|MATCH|IFNA|IFERROR)\s*\((.*)\)", re.I)
 _RANGE = re.compile(
@@ -116,10 +116,20 @@ def _parse(raw):
         name, args = _call(args[0])
     if name == "INDEX" and len(args) == 2:
         nested, inner = _call(args[1])
-        if nested == "MATCH" and len(inner) == 3 and inner[2] == "0":
+        if nested == "MATCH" and len(inner) in (2, 3):
+            mode = inner[2] if len(inner) == 3 else "1"
+            if mode in ("1", "+1", "-1"):
+                options.update(match="ceiling" if mode == "-1" else "floor", search="last")
+            elif mode != "0":
+                raise ProviderError(_BAD)
             options["syntax"] = "legacy"
             return inner[0], inner[1], args[0], None, options
-    if name == "VLOOKUP" and len(args) == 4 and args[3].upper() in ("FALSE", "0"):
+    if name == "VLOOKUP" and len(args) in (3, 4):
+        mode = args[3].upper() if len(args) == 4 else "TRUE"
+        if mode in ("TRUE", "1"):
+            options.update(match="floor", search="last")
+        elif mode not in ("FALSE", "0"):
+            raise ProviderError(_BAD)
         if re.fullmatch(r"[1-9][0-9]*", args[2]):
             options["syntax"] = "legacy"
             return args[0], args[1], None, int(args[2]), options
@@ -128,8 +138,11 @@ def _parse(raw):
             if "fallback" in options:
                 raise ProviderError("Check the two fallback values in this lookup.")
             options["fallback"] = _literal(args[3])
-        if len(args) >= 5 and args[4] not in ("", "0"):
-            raise ProviderError(_BAD)
+        if len(args) >= 5:
+            if args[4] in ("-1", "1", "+1"):
+                options["match"] = "floor" if args[4] == "-1" else "ceiling"
+            elif args[4] not in ("", "0"):
+                raise ProviderError(_BAD)
         if len(args) == 6:
             if args[5] == "-1":
                 options["search"] = "last"
@@ -202,6 +215,8 @@ def lookup_step(target, raw, columns, tables, role):
     sources = [_source(item, columns) for item, _ in pairs]
     sheet, bounds, keys = _range(pairs[0][1], tables, role)
     if len(pairs) > 1:
+        if "match" in options:
+            raise ProviderError("Threshold matching requires one numeric key.")
         more = []
         for _, ref in pairs[1:]:
             other, span, fields = _range(ref, tables, role)

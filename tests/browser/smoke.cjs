@@ -82,8 +82,9 @@ const assert = require('node:assert/strict');
     console.log('Model selection, single-frame sampling and offline correction passed.');
     return;
   }
+  const tiers=process.argv.includes('--tiers');
   const freight=process.argv.includes('--freight');
-  if (process.argv.includes('--advanced') || freight) {
+  if (process.argv.includes('--advanced') || freight || tiers) {
     if (freight) {
       async function upload(role,data){
         await page.getByLabel('Upload '+role,{exact:true}).setInputFiles({
@@ -113,7 +114,7 @@ const assert = require('node:assert/strict');
       await page.locator('#recording-file').setInputFiles(path.join(repo,'docs/media/advanced-recording.mp4'));
       await page.getByText('Recording uploaded.').waitFor();
     } else {
-      await page.getByRole('button',{name:'Try lookup and pivot'}).click();
+      await page.getByRole('button',{name:tiers?'Try pricing tiers':'Try lookup and pivot'}).click();
     }
     const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/local'),{timeout:180000});
     await page.getByRole('button',{name:'Read frames locally'}).click();
@@ -130,9 +131,12 @@ const assert = require('node:assert/strict');
       review=await (await rebuilt).json();
     }
     assert.deepEqual(review.workflow?.steps.map(s=>s.operation),
-      ['lookup',freight?'calculate':'drop_duplicates','filter','pivot']);
+      ['lookup',freight||tiers?'calculate':'drop_duplicates','filter','pivot']);
     if (freight) assert.deepEqual(review.workflow.steps[0].extra_keys,['Speed']);
-    else assert(review.observations.some(item=>item.observed_action==='Building PivotTable'));
+    else if (tiers) {
+      assert.equal(review.workflow.steps[0].match,'floor');
+      assert.equal(review.workflow.steps[3].show_as,'percent_row');
+    } else assert(review.observations.some(item=>item.observed_action==='Building PivotTable'));
     assert.equal(review.reference_check.matched,true);
     await page.getByRole('button',{name:'Review suggested workflow'}).click();
     await page.locator('[data-action="edit-step"]').first().click();
@@ -140,7 +144,7 @@ const assert = require('node:assert/strict');
     await page.getByRole('button',{name:'Run workflow'}).click();
     await page.getByText('Verified against expected').waitFor();
     assert.deepEqual(errors,[]);
-    console.log('Verified multi-sheet lookup, translated macro and quarterly pivot.');
+    console.log('Verified multi-sheet lookup, translated macro and pivot.');
     return;
   }
   if (process.argv.includes('--complex')) {

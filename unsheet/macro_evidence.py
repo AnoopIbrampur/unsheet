@@ -6,6 +6,8 @@ steps describe a table result, not a replay of worksheet or application state.
 
 import re
 
+from .engine import WorkflowError
+from .formulas import _tokens, formula_step
 from .providers import ProviderError
 
 _FLAGS = re.IGNORECASE | re.ASCII
@@ -49,11 +51,123 @@ def _condition(raw):
     return operator, value
 
 
+MAX_CONTROLS = 3000
+_NAME = r"[A-Za-z][A-Za-z0-9_]{0,63}"
+_REF = (r'(?:ActiveSheet\s*\.\s*)?Range\s*\(\s*"\$?[A-Z]{1,3}\$?[1-9]\d{0,6}'
+        r'(?::\$?[A-Z]{1,3}\$?[1-9]\d{0,6})?"\s*\)(?:\s*\.\s*CurrentRegion)?')
+_DECLARE = re.compile(rf"Dim\s+({_NAME})\s+As\s+(?:Excel\.)?Range", _FLAGS)
+_BIND = re.compile(rf"Set\s+({_NAME})\s*=\s*({_REF})", _FLAGS)
+_WITH = re.compile(rf"With\s+({_NAME}|{_REF})", _FLAGS)
+_ALIAS = re.compile(rf"({_NAME})\s*\.\s*(.+)", _FLAGS)
+_WRITE = re.compile(
+    r'(?:ActiveSheet\s*\.\s*)?Range\s*\(\s*"\$?([A-Z]{1,3})\$?([12])'
+    r'(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?"\s*\)\s*\.\s*(.+)', _FLAGS)
+_HEADER = re.compile(r'Value2?\s*=\s*"([A-Za-z_][\w .()%_-]{0,79})"', _FLAGS)
+_FORMULA = re.compile(r'Formula(R1C1)?\s*=\s*"(=(?:[^"]|""){1,256})"', _FLAGS)
+_RC = re.compile(r"(?<!\w)RC(?:\[([+-]?\d{1,3})\]|([1-9]\d{0,2}))(?!\w)", _FLAGS)
+_FILL_ERROR = "Use a named, appended column and fill its entire data range from row 2."
+
+
+def _statements(lines):
+    """Expand local range names and one-level With blocks to literal range calls."""
+    aliases = {}
+    assigned_region = False
+    block = None
+    used = False
+    continuation = ""
+    for raw in lines:
+        if raw.startswith("'") and not continuation:
+            continue
+        if raw.endswith(" _"):
+            if raw.count('"') % 2:
+                raise ProviderError(_ERROR)
+            continuation += raw[:-1]
+            continue
+        line = continuation + raw
+        continuation = ""
+        if re.fullmatch(r"End\s+With", line, _FLAGS):
+            if not block or not used:
+                raise ProviderError(_ERROR)
+            block = None
+            continue
+        if assigned_region and re.search(r"\.\s*Value2?\s*=", line, _FLAGS):
+            raise ProviderError("Bind the table range after adding formula columns.")
+        if block:
+            if not line.startswith("."):
+                raise ProviderError(_ERROR)
+            used = True
+            yield block + line
+        elif match := _DECLARE.fullmatch(line):
+            key = match[1].lower()
+            if key in aliases or key in {"range", "activesheet"}:
+                raise ProviderError(_ERROR)
+            aliases[key] = None
+        elif match := _BIND.fullmatch(line):
+            key = match[1].lower()
+            if aliases.get(key) or key in {"range", "activesheet"}:
+                raise ProviderError(_ERROR)
+            aliases[key] = match[2]
+            if re.search(r"CurrentRegion$", match[2], _FLAGS):
+                assigned_region = True
+        elif match := _WITH.fullmatch(line):
+            if match[1].lower() == "activesheet" or re.fullmatch(_REF, match[1], _FLAGS):
+                block = match[1]
+            else:
+                block = aliases.get(match[1].lower())
+            if not block:
+                raise ProviderError(_ERROR)
+            used = False
+        elif (match := _ALIAS.fullmatch(line)) and match[1].lower() in aliases:
+            scope = aliases[match[1].lower()]
+            if not scope:
+                raise ProviderError(_ERROR)
+            yield scope + "." + match[2]
+        else:
+            yield line
+    if block or continuation:
+        raise ProviderError(_ERROR)
+
+
+def _formula_step(match, target, columns):
+    raw = match[2].replace('""', '"')
+    if match[1]:
+        def relative(ref):
+            index = len(columns) + 1 + int(ref[1]) if ref[1] else int(ref[2])
+            if not 1 <= index <= len(columns):
+                raise ProviderError(_FILL_ERROR)
+            letters = ""
+            while index:
+                index, digit = divmod(index - 1, 26)
+                letters = chr(65 + digit) + letters
+            return letters + "2"
+
+        # Never reinterpret quoted strings or accept A1 references under FormulaR1C1.
+        parts = re.split(r'("(?:[^"]|"")*")', raw)
+        for i in range(0, len(parts), 2):
+            if re.search(r"(?<!\w)[A-Za-z]{1,3}\d+\b", _RC.sub("", parts[i])):
+                raise ProviderError(_FILL_ERROR)
+            parts[i] = _RC.sub(relative, parts[i])
+        raw = "".join(parts)
+    for kind, text in _tokens(raw):
+        if kind == "cell" and re.search(r"\d+$", text)[0] != "2":
+            raise ProviderError(_FILL_ERROR)
+        if kind in {"table", "block"} or (kind == "name" and text.upper() not in
+                {"IF", "TRUE", "FALSE", "SUM", "AVERAGE", "ROUND", "ABS", "MIN", "MAX"}):
+            raise ProviderError(_FILL_ERROR)
+    try:
+        return formula_step(target, raw, columns)
+    except WorkflowError as exc:
+        raise ProviderError(_FILL_ERROR) from exc
+
+
 def macro_steps(controls, columns, row_count=None):
     """Return an atomic sequence or reject the whole procedure, including unknown lines."""
-    if not isinstance(controls, str) or len(controls) > 500:
+    if not isinstance(controls, str) or len(controls) > MAX_CONTROLS:
         raise ProviderError(_ERROR)
     lines = [s.strip() for s in controls.splitlines() if s.strip()]
+    if any(len(line) > 500 for line in lines):
+        raise ProviderError(_ERROR)
+    columns = list(columns)
     if len(lines) < 3 or not _START.fullmatch(lines[0]) or not _END.fullmatch(lines[-1]):
         raise ProviderError(_ERROR)
 
@@ -63,15 +177,46 @@ def macro_steps(controls, columns, row_count=None):
         return columns[index-1]
 
     steps, filters = [], set()
-    continuation = ""
-    for line in lines[1:-1]:
-        if line.startswith("'") and not continuation:
+    header = seed = None
+    for line in _statements(lines[1:-1]):
+        write = _WRITE.fullmatch(line)
+        if write and not _RANGE.fullmatch(line):
+            # Only append formula columns before filtering or changing row counts.
+            if filters or any(s["operation"] == "drop_duplicates" for s in steps):
+                raise ProviderError(_FILL_ERROR)
+            position = _number(write[1])
+            if position != len(columns) + 1 or position > 250:
+                raise ProviderError(_FILL_ERROR)
+            if write[2] == "1":
+                label = _HEADER.fullmatch(write[5])
+                if (header or write[3] or not label or label[1] != label[1].strip()
+                        or label[1].casefold() in {c.casefold() for c in columns}):
+                    raise ProviderError(_FILL_ERROR)
+                header = label[1]
+                continue
+            if not header:
+                raise ProviderError(_FILL_ERROR)
+            assignment = _FORMULA.fullmatch(write[5])
+            if not write[3]:
+                if not assignment or seed:
+                    raise ProviderError(_FILL_ERROR)
+                seed = assignment
+                continue
+            if (_number(write[3]) != position or int(write[4]) < 2
+                    or (row_count is not None and int(write[4]) != row_count + 1)):
+                raise ProviderError(_FILL_ERROR)
+            if seed:
+                if write[5].casefold() != "filldown":
+                    raise ProviderError(_FILL_ERROR)
+                assignment = seed
+            if not assignment:
+                raise ProviderError(_FILL_ERROR)
+            steps.append(_formula_step(assignment, header, columns))
+            columns.append(header)
+            header = seed = None
             continue
-        line = continuation + line
-        if line.endswith(" _"):
-            continuation = line[:-1]
-            continue
-        continuation = ""
+        if header:
+            raise ProviderError(_FILL_ERROR)
         scope = _RANGE.fullmatch(line)
         if not scope:
             raise ProviderError(_ERROR)
@@ -96,7 +241,7 @@ def macro_steps(controls, columns, row_count=None):
             steps.append({"operation": "drop_duplicates", "columns": keys})
         else:
             raise ProviderError(_ERROR)
-    if continuation or not steps:
+    if header or not steps:
         raise ProviderError(_ERROR)
     return steps
 
@@ -116,7 +261,15 @@ def _rows(lines):
     return rows
 
 
-def extract(lines, columns):
+def _same_procedure(first, second):
+    def normalize(text):
+        parts = re.split(r'("[^"\n]*")', text)
+        return "".join(p if i % 2 else re.sub(r"[ \t]+", "", p) for i, p in enumerate(parts))
+    first = re.sub(r"""(\bRange\s*\(\s*)'(?=\$?[A-Z]{1,3}\$?\d+"\s*\))""", r'\1"', first, flags=_FLAGS)
+    return normalize(first) == normalize(second)
+
+
+def extract(lines, columns, retry=None):
     """Require the editor title above a complete procedure. A Run dialog is opaque."""
     words = [line["text"].strip().casefold() for line in lines]
     editor = next((line for line, word in zip(lines, words)
@@ -142,7 +295,7 @@ def extract(lines, columns):
         return review
     selected = rows[starts[0]:ends[0]+1]
     controls = "\n".join(text[starts[0]:ends[0]+1])
-    if len(controls) > 500 or any(item["confidence"] < .65 for row in selected for item in row):
+    if len(controls) > MAX_CONTROLS or any(item["confidence"] < .65 for row in selected for item in row):
         return review
     if any(b[0]["y"] - a[0]["y"] > 4 * max(a[0]["h"], b[0]["h"])
            for a, b in zip(selected, selected[1:])):
@@ -164,9 +317,23 @@ def extract(lines, columns):
             repaired.append(line)
         corrected = "\n".join(repaired)
     note = " Check the corrected quotation marks." if corrected != controls else ""
+    # In this named argument position only, the identifier is fixed by VBA.
+    # Never rewrite a literal, a cell address or a user-supplied variable.
+    pattern = r'(\.\s*AutoFilter\s+Field\s*:=\s*\d+\s*,\s*)Criterial(?=\s*:=)'
+    corrected, repairs = re.subn(pattern, r'\1Criteria1', corrected, flags=_FLAGS)
+    if repairs:
+        note += " Verify Criteria1, initially read as Criterial."
+    if re.search(r"\.\s*Formula", corrected, _FLAGS):
+        note += " Fixed fill ranges become rules for every row. Verify the formulas."
     try:
         macro_steps(corrected, columns)
     except ProviderError as exc:
+        # Accept a damaged opening range quote only with a second complete
+        # procedure. Require every statement, range and literal to agree.
+        if retry and re.search(r"\bRange\s*\(\s*'", corrected, _FLAGS):
+            other = retry()
+            if other.get("heading") == "Macro" and _same_procedure(corrected, other["controls"]):
+                return dict(other, subtitle=other["subtitle"] + " Check the enlarged range quotation marks.")
         return {**review, "subtitle": f"{exc} No VBA was run."}
     return {"heading": "Macro", "controls": corrected,
             "subtitle": "No VBA was run. Verify the whole table, header order, visible rows and text case." + note}

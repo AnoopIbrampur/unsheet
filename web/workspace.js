@@ -227,6 +227,7 @@ export function workspace(root) {
         ${button('delete-recording','Remove','close','plain')}</div>
         ${recording.name==='excel-recording.mp4'?'<p>Sample Excel windows show four formula selections and a sort dialog. Check that you want the proposed sort before running.</p>':''}
         ${recording.name==='complex-recording.mp4'?'<p>Excel captures and a simulated sort dialog show four formulas, an Open orders filter and two sort levels. Check the repeated Total formula and the final row order.</p>':''}
+        ${recording.name==='tiers-recording.mp4'?'<p>Excel capture with synthetic invoices and simulated VBA and pivot screens. Check the spend thresholds, the Open filter and each month’s share of its tier. No VBA runs.</p>':''}
         ${recording.name==='advanced-recording.mp4'?'<p>Simulated Excel workflow with two inputs. Verify the lookup, duplicate removal, Open filter and quarterly totals. No VBA runs.</p>':''}
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
         ${state.busy?'<div id="vision-progress" role="status"></div>':''}
@@ -275,7 +276,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
-        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light')+button('advanced-video','Try lookup and pivot','grid','light'):''}</div>` : ''}
+        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light')+button('advanced-video','Try lookup and pivot','grid','light')+button('tiers-video','Try pricing tiers','grid','light'):''}</div>` : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -553,14 +554,14 @@ export function workspace(root) {
         state.message='File deleted.';
       },'Deleting file…');
     }
-    if (['example-video','formula-video','excel-video','complex-video','advanced-video'].includes(name)) {
+    if (['example-video','formula-video','excel-video','complex-video','advanced-video','tiers-video'].includes(name)) {
       if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
         if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
       }
       return job(async()=>{
-        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','advanced-video':'advanced','example-video':'recording'}[name];
+        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','tiers-video':'tiers','advanced-video':'advanced','example-video':'recording'}[name];
         const sample=await api('/api/recordings/example?example='+example,{method:'POST'});
-        if (['excel','complex','advanced'].includes(example)) state.visionModel='apple-vision';
+        if (['excel','complex','advanced','tiers'].includes(example)) state.visionModel='apple-vision';
         reset();
         state.sources=sample.inputs||{input:sample.source};
         state.expected=sample.expected;

@@ -1,6 +1,6 @@
 import {esc, label} from './ui.js';
 
-const titles = {columns:'Columns',left_on:'Left keys',right_on:'Right keys',right:'Right input',dtype:'Data type',
+const titles = {match:'Match mode',search:'Search order',show_as:'Show values as',base_field:'Base field',columns:'Columns',left_on:'Left keys',right_on:'Right keys',right:'Right input',dtype:'Data type',
   names_from:'Label column',values_from:'Value column',names_to:'New label column',values_to:'New value column',
   aggregations:'Aggregations',mapping:'Column names',old:'Value to replace',new:'Replacement value',then:'If condition matches',
   else:'Otherwise',descending:'Sort direction',source:'Source column',key:'Lookup key',result:'Return column',fallback:'If missing',start_row:'First Excel row',end_row:'Last Excel row'};
@@ -39,8 +39,10 @@ export function summarizeStep(step) {
   const value=item=>Array.isArray(item) ? item.map(value).join(', ') : item===null ? 'missing' : item===undefined ? '' : String(item);
   switch (step.operation) {
     case 'lookup': return [step.source,...(step.extra_sources||[])].map((name,i)=>
-      `${name} → ${step.right}.${i?step.extra_keys?.[i-1]:step.key}`).join(' · ')+` · ${step.result} → ${step.column}`;
-    case 'pivot': return `${columns || 'All rows'} by ${step.names_from} · ${label(step.function || 'sum')} of ${step.values_from}`;
+      `${name} → ${step.right}.${i?step.extra_keys?.[i-1]:step.key}`).join(' · ')+` · ${step.result} → ${step.column}`+
+      (step.match==='floor'?' · Exact or next smaller':step.match==='ceiling'?' · Exact or next larger':' · Exact');
+    case 'pivot': return `${columns || 'All rows'} by ${step.names_from} · ${label(step.function || 'sum')} of ${step.values_from}`+
+      (step.show_as?` · ${label(step.show_as)}${step.base_field?' by '+step.base_field:''}`:'');
     case 'group_by': return [columns && `By ${columns}`,
       (Array.isArray(step.aggregations)?step.aggregations:[]).filter(agg=>agg!=null && typeof agg==='object').map(agg=>`${label(agg.function)}${agg.column?` ${agg.column}`:''} → ${agg.alias}`).join(', ')].filter(Boolean).join(' · ');
     case 'rename': return Object.entries(step.mapping || {}).map(names=>names.join(' → ')).join(', ');

@@ -98,3 +98,70 @@ class MacroTests(unittest.TestCase):
         boxes[2]["second"] = 'Range("A1").CurrentRegion.RemoveDuplicates'
         self.assertEqual(extract(boxes,COLUMNS)["heading"],"Macro")
         self.assertEqual(extract(boxes[:3]+boxes[-1:],COLUMNS)["heading"],"Review macro")
+
+    def test_region_alias_with_continuation_and_formula(self):
+        code = procedure(
+            'Range("E1").Value = "Total"',
+            'Range("E2:E5").FormulaR1C1 = "=ROUND(RC[-3]*RC3,2)"',
+            'Dim data As Excel.Range', 'Set data = ActiveSheet.Range("A1").CurrentRegion',
+            'With Data', '.RemoveDuplicates Columns:=Array(1, 4), _', '    Header:=xlYes',
+            '.AutoFilter Field:=4, Criteria1:="Open"', 'End With',
+            'data.Sort Key1:=Range("E2"), Order1:=xlDescending, Header:=xlYes')
+        reading = extract(lines(TITLE, *code.splitlines()), COLUMNS)
+        self.assertEqual(reading["heading"],"Macro")
+        self.assertIn("Fixed fill ranges",reading["subtitle"])
+        steps = macro_steps(reading["controls"], COLUMNS, row_count=4)
+        self.assertEqual([s["operation"] for s in steps], ["calculate","drop_duplicates","filter","sort"])
+        data = {"columns": COLUMNS, "rows": [[1,4,2,"Open"], [1,3,5,"Open"], [2,2,9,"Closed"], [3,3,4,"Open"]]}
+        run = execute({"name":"Orders", "inputs":[{"id":"orders"}], "steps":steps},{"orders":data})
+        self.assertEqual(run["output"]["rows"], [[3,3,4,"Open",12], [1,4,2,"Open",8]])
+        self.assertEqual(COLUMNS,["Order","Units","Amount","Status"])
+
+    def test_append_multiple_columns_and_filldown(self):
+        code = procedure('With ActiveSheet', '.Range("E1").Value2 = "Net"',
+                         '.Range("E2").Formula = "=B2*C2*(1-10%)"',
+                         '.Range("E2:E5").FillDown', 'End With',
+                         'Range("F1").Value = "Tier"',
+                         'With Range("F2:F5")',
+                         '.FormulaR1C1 = "=IF(RC[-1]>10,""High"",""Low"")"',
+                         'End With')
+        first, second = macro_steps(code, COLUMNS, row_count=4)
+        self.assertEqual(first["column"],"Net")
+        self.assertEqual(second["source"],"Net")
+        self.assertEqual(second["then"],"High")
+        self.assertEqual(second["else"],"Low")
+        with self.assertRaises(ProviderError):
+            macro_steps(code, COLUMNS, row_count=3)
+
+    def test_incomplete_scopes_and_unsafe_expressions(self):
+        label = 'Range("E1").Value = "Total"'
+        valid = 'Range("E2:E5").Formula = "=B2*C2"'
+        region = 'Set orders = Range("A1").CurrentRegion'
+        bodies = [
+            ('With Range("A1").CurrentRegion', '.AutoFilter Field:=1, Criteria1:="2"'),
+            (region, 'With orders', 'With orders', 'End With', 'End With'),
+            (region, 'With orders', 'End With', FILTER), ('End With',FILTER),
+            (region, region, FILTER), ('Dim orders As Range','With orders',FILTER,'End With'),
+            (region, label, valid, 'orders.RemoveDuplicates Columns:=1, Header:=xlYes'),
+            (region, 'orders.ClearContents'), (label,valid,'Call AnotherRoutine'),
+            (label, valid.replace('B2','B3')), (label,valid.replace('E2:E5','E2:F5')),
+            (label, valid.replace('E2:E5','E2')), (label,valid.replace('B2','E2')),
+            (label, valid.replace('B2*C2','INDIRECT(""B2"")')),
+            (label, valid.replace('Formula','FormulaR1C1')),
+            (label, 'Range("E2:E5").FormulaR1C1 = "=R[-1]C[-1]"'),
+            (label, 'Range("E2:E5").FormulaR1C1 = "=RC[-6]"'),
+            (label.replace("Total","Order"), valid), (FILTER,label,valid),
+            (label, valid.replace("E2:E5","E2"), 'Range("E3:E5").FillDown'),
+            (label,valid.replace("E2:E5","E2"),'Range("E2:E5").FillDown: Call X'),
+            (label,valid.replace('B2','B$2')), (label,valid.replace('B2','B1')),
+        ]
+        for body in bodies:
+            with self.subTest(body=body), self.assertRaises(ProviderError):
+                macro_steps(procedure(*body), COLUMNS, row_count=4)
+
+    def test_controls_limit(self):
+        code = procedure(*(["'"+'a'*80]*9), FILTER)
+        self.assertGreater(len(code),500)
+        self.assertEqual(macro_steps(code,COLUMNS)[0]["column"],"Status")
+        with self.assertRaises(ProviderError):
+            macro_steps(procedure(*(["'"+'x'*80]*40),FILTER),COLUMNS)
