@@ -13,7 +13,7 @@ import socket
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import demos, engine, intake, local_vision, mac_vision
-from .execution import evaluate, preview
+from .execution import evaluate, preview, validate_input_size
 from .bundle import bundle, report
 from .inference import infer_workflow
 from .openapi import describe
@@ -58,7 +58,7 @@ def _descriptor(table, sheet=None, sheets=None):
 
 
 def _upload(store, name, body, sheet=None):
-    sheets = intake.list_sheets(body) if Path(name).suffix.lower() == ".xlsx" else []
+    sheets = intake.list_sheets(body) if Path(name).suffix.lower() in {".xlsx", ".xlsm"} else []
     selected = sheet or (sheets[0] if sheets else None)
     table = intake.parse(body, name, selected)
     return store.add_file(name, table, _descriptor(table, selected, sheets), body if sheets else None)
@@ -276,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and action == "sheet":
                 descriptor, _, source = self.store.file(file_id)
                 if source is None:
-                    raise RequestError("Only uploaded XLSX workbooks have worksheets.")
+                    raise RequestError("Only uploaded XLSX and XLSM workbooks have worksheets.")
                 sheet = self._body().get("sheet")
                 if not isinstance(sheet, str) or not sheet:
                     raise RequestError("Choose a worksheet.")
@@ -423,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and path == "/api/recordings/example":
             root = WEB.parent
             example = query.get("example", ["recording"])[0]
-            if example not in ("recording", "formula", "excel", "complex"):
+            if example not in ("recording", "formula", "excel", "complex", "advanced"):
                 raise RequestError("Choose the sales, formula or Excel recording.")
             video = "sales-recording.mp4" if example == "recording" else f"{example}-recording.mp4"
             entries = []
@@ -431,10 +431,17 @@ class Handler(BaseHTTPRequestHandler):
                 stem = "formula" if folder == "datasets" and example in ("excel", "complex") else example
                 table = intake.parse((root / "examples" / folder / f"{stem}.csv").read_bytes(), f"{stem}.csv")
                 entries.append((f"{stem}-{folder}.csv", table, _descriptor(table), stem + ":" + folder))
-            source, expected = self.store.add_demo_files(entries)
+            if example == "advanced":
+                path = root / "examples" / "datasets" / "territories.csv"
+                rates = intake.parse(path.read_bytes(), path.name)
+                entries.append((path.name, rates, _descriptor(rates), "advanced:territories"))
+            source, expected, *additional = self.store.add_demo_files(entries)
             data = (root / "docs/media" / video).read_bytes()
             recording = self.store.add_recording(inspect_recording(video, data), data)
-            return self._json({"source": source, "expected": expected, "recording": recording}, 201)
+            sample = {"source": source, "expected": expected, "recording": recording}
+            if additional:
+                sample["inputs"] = {"input": source, "Rates": additional[0]}
+            return self._json(sample, 201)
         if self.command == "POST" and path == "/api/recordings":
             name = _filename(query.get("name", [""])[0])
             data = self._read(MAX_RECORDING)
@@ -455,6 +462,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST" and action in ("local", "propose"):
                 payload = self._body(12_500_000 if action == "local" else MAX_JSON)
                 bindings = _bindings(payload.get("inputs")).copy()
+                primary = payload.get("primary", "input" if "input" in bindings else next(iter(bindings)))
+                if not isinstance(primary, str) or primary not in bindings:
+                    raise RequestError("Choose a main input for this recording.")
+                bindings = {primary: bindings[primary], **bindings}
                 expected_id = payload.get("expected_id")
                 if expected_id is not None:
                     if not isinstance(expected_id, str) or not FILE_ID.fullmatch(expected_id):
@@ -465,6 +476,7 @@ class Handler(BaseHTTPRequestHandler):
                 if expected_id is not None:
                     reference = {"expected": tables.pop("#expected"), "ordered": payload.get("ordered", True),
                                  "tolerance": payload.get("tolerance", 0), "keys": payload.get("keys")}
+                validate_input_size(tables)
                 if action == "propose":
                     return self._json(local_vision.propose(metadata, tables, payload.get("readings"),
                                                            reference=reference))

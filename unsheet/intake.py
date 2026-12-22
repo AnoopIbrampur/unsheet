@@ -336,17 +336,17 @@ def _parse_xlsx(data, sheet):
 
 
 def parse(data, filename, sheet=None):
-    """Read a UTF-8 CSV or an XLSX worksheet into a table of JSON-safe scalars."""
+    """Read a UTF-8 CSV or an XLSX/XLSM worksheet into a table of JSON-safe scalars."""
     if not data or len(data) > MAX_UPLOAD:
         raise IntakeError(f"Upload a nonempty file no larger than {MAX_UPLOAD // (1024*1024)} MB.")
     extension = Path(filename).suffix.lower()
     if extension == ".csv":
         if sheet is not None:
-            raise IntakeError("Only XLSX workbooks have named worksheets.")
+            raise IntakeError("Only XLSX and XLSM workbooks have named worksheets.")
         return _parse_csv(data)
-    if extension == ".xlsx":
+    if extension in {".xlsx", ".xlsm"}:
         return _parse_xlsx(data, sheet)
-    raise IntakeError("Choose a CSV or XLSX file.")
+    raise IntakeError("Choose a CSV, XLSX or XLSM file.")
 
 
 def _type(value):

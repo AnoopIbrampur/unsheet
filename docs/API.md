@@ -9,7 +9,7 @@ Base URL is `http://127.0.0.1:8765`. JSON requests use `Content-Type: applicatio
 | GET /api/templates | Lists the synthetic demos. |
 | POST /api/demos/{id} | Creates or reuses the example inputs and expected output. Returns descriptors, prompt, and definition. |
 | GET /api/operations | Lists the supported registry operations and field requirements. |
-| POST /api/files?name=`FILE` | Upload a CSV or XLSX. Optional `sheet` selects an XLSX worksheet. |
+| POST /api/files?name=`FILE` | Upload a CSV, XLSX or XLSM. Optional `sheet` selects an Excel worksheet. Embedded VBA is inactive. |
 | GET /api/files, GET /api/files/{id} | Read descriptor fields including schema, sheets, and a preview. |
 | POST /api/files/{id}/sheet | Send `{"sheet":"Report"}` to load another worksheet as a separate file. |
 | DELETE /api/files/{id} | Remove a source file. |
@@ -64,7 +64,9 @@ Omit `expected_id` to run without a reference file. `tolerance` is an absolute n
 
 An input may contain `"column_mapping": {"transaction_id": "Transaction ID"}`. Keys are required workflow columns and values are actual source headers. Sources must be distinct. A file containing both the original and replacement header requires review. Execution applies the mapping before the first step for each input. The original sheet stays intact and the standalone script carries the same mapping.
 
-Local recording analysis uses `GET /api/recordings/local` for availability, `POST /api/recordings/example` for the synthetic data and video (append `?example=formula` for the arithmetic clip or `?example=excel` for Mac Excel captures or `?example=complex` for the mixed sort example), and `POST /api/recordings/{id}/local` with one input binding and an ordered `frames` array containing `time` in seconds and `image` as base64 JPEG data. Pass `model` explicitly for `apple-vision` (24 frames). Qwen accepts eight frames. Each encoded image is limited to 800,000 characters and the JSON body to 12,500,000 bytes.
+Local recording analysis uses `GET /api/recordings/local` for availability, `POST /api/recordings/example` for the synthetic data and video (append `?example=formula` for the arithmetic clip or `?example=excel` for Mac Excel captures or `?example=complex` for the mixed sort example or `?example=advanced` for lookup, macro and pivot inputs), and `POST /api/recordings/{id}/local` with 1–12 input bindings and an ordered `frames` array containing `time` in seconds and `image` as base64 JPEG data. Pass `model` explicitly for `apple-vision` (24 frames). Qwen accepts eight frames. Each encoded image is limited to 800,000 characters and the JSON body to 12,500,000 bytes.
+
+For the advanced example, use the returned `inputs` descriptors to bind both `input` and `Rates`. Send their file IDs by role. On both local endpoints set `primary` to the main input role. This defaults to `input` if present or the first supplied role. Match other role names to the sheet or table used in the formula, replacing spaces with underscores. The worksheet selection endpoint creates a separate descriptor for each selected sheet.
 
 For a rescan, optional `prior` readings must precede the first new frame. They establish column order. A result using earlier context has a null workflow. Merge the returned readings into the timeline and call the proposal endpoint with at most 32 readings. The server returns `analysis_seconds` excluding browser sampling.
 

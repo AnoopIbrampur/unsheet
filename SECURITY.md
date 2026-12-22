@@ -4,6 +4,8 @@ Unsheet is a single-user application that binds to loopback. Run it on a trusted
 
 Uploaded spreadsheets and recordings stay in the local SQLite database unless the configured recording adapter is explicitly asked to send the recording to OpenAI. The optional text adapter sends instructions and column names and types. Recording analysis can also use the written instructions and input column names. Keep sensitive values out of instructions. The local provider makes no outbound requests.
 
+An XLSM upload is read as worksheet XML. The original workbook, including any embedded project, is stored locally for sheet selection. The reader does not open Excel, invoke VBA, resolve external references or load a macro project. Visible VBA in a recording is untrusted text. The parser accepts a restricted set of table operations and validates the whole procedure before proposing those steps. Review the result against the original procedure and an independent reference file.
+
 The intake pipeline bounds upload and table size, rejects unsupported formats, and reads cached Excel formula results without evaluating workbook code. The workflow engine validates operation parameters and evaluates only allowed arithmetic. CSV export prefixes formula-like text with an apostrophe. Run artifacts can retain data derived from a deleted source. Deletion through the app does not guarantee physical erasure from database pages or backups.
 
 Report suspected vulnerabilities privately through the repository owner's contact channel. Include affected version and observable impact using synthetic data. Keep credentials and customer files out of reports.

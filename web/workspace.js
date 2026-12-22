@@ -168,10 +168,12 @@ export function workspace(root) {
         <div><h3>${esc(expected ? 'Expected output' : label(role))}</h3><p>${file ? `${esc(file.name)} · ${number(profile.row_count)} rows · ${number(profile.columns?.length)} columns` : 'No file selected'}</p></div></div>
         ${file ? button('remove-source','Remove','close','plain',`data-role="${safeRole}"`) : ''}
       </div>
-      ${!file ? `<label class="drop-zone" data-drop="${safeRole}">${icon('upload',19)}<span><b>Choose a file</b> or drag it here</span><small>CSV or Excel (.xlsx)</small><input type="file" data-file-role="${safeRole}" aria-label="Upload ${safeRole}" accept=".csv,.xlsx"></label>`
+      ${!file ? `<label class="drop-zone" data-drop="${safeRole}">${icon('upload',19)}<span><b>Choose a file</b> or drag it here</span><small>CSV or Excel (.xlsx, .xlsm)</small><input type="file" data-file-role="${safeRole}" aria-label="Upload ${safeRole}" accept=".csv,.xlsx,.xlsm"></label>`
         : `<details class="data-details"><summary>Preview dataset</summary>${table(profile.preview,{index:true,limit:8,name:`${role} preview`})}
           ${profile.columns?.length ? `<div class="schema">${profile.columns.map(column=>`<span><b>${esc(column.name)}</b> ${esc(column.type)}${column.nulls ? ` · ${number(column.nulls)} missing` : ''}</span>`).join('')}</div>` : ''}</details>`}
       ${sheets.length > 1 ? `<label class="field sheet-field">Worksheet<select data-resheet="${safeRole}">${sheets.map(sheet=>`<option ${sheet === file.sheet?'selected':''}>${esc(sheet)}</option>`).join('')}</select></label>` : ''}
+      ${file?.name?.toLowerCase().endsWith('.xlsm')?'<p class="fine">Only saved worksheet values are read. Embedded VBA stays inactive.</p>':''}
+      ${!expected && sheets.length>1 ? `<label class="field sheet-field">Add a lookup worksheet<select data-lookup-sheet="${safeRole}"><option value="">Choose another sheet</option>${sheets.filter(sheet=>sheet!==file.sheet).map(sheet=>`<option>${esc(sheet)}</option>`).join('')}</select></label>`:''}
       ${!file && state.files.length ? `<label class="field existing">Or use a workspace file<select data-existing="${safeRole}"><option value="">Select a file</option>${state.files.map(candidate=>`<option value="${esc(candidate.id)}">${esc(candidate.name)}${candidate.sheet?` · ${esc(candidate.sheet)}`:''}</option>`).join('')}</select></label>` : ''}
     </article>`;
   }
@@ -217,16 +219,20 @@ export function workspace(root) {
   function recordingPanel() {
     const recording=state.recording;
     const review=state.recordingReview;
+    const roles=Object.keys(selected());
+    const primary=roles.includes(state.scan.primary)?state.scan.primary:roles.includes('input')?'input':roles[0];
     return `<details class="expected-panel" id="recording-panel" ${recording?'open':''}>
       <summary>Reference screen recording</summary>
       ${recording ? `<div class="recording"><div class="source-head"><b>${esc(recording.name)}</b>
         ${button('delete-recording','Remove','close','plain')}</div>
         ${recording.name==='excel-recording.mp4'?'<p>Sample Excel windows show four formula selections and a sort dialog. Check that you want the proposed sort before running.</p>':''}
         ${recording.name==='complex-recording.mp4'?'<p>Excel captures and a simulated sort dialog show four formulas, an Open orders filter and two sort levels. Check the repeated Total formula and the final row order.</p>':''}
+        ${recording.name==='advanced-recording.mp4'?'<p>Simulated Excel workflow with two inputs. Verify the lookup, duplicate removal, Open filter and quarterly totals. No VBA runs.</p>':''}
         <video id="reference-video" controls playsinline preload="metadata" src="${endpoint('recordings',recording.id,'/media')}"></video>
         ${state.busy?'<div id="vision-progress" role="status"></div>':''}
         ${state.provider==='openai'? `<label class="consent"><input id="recording-consent" type="checkbox" ${state.recordingConsent?'checked':''}> Send this recording, instructions, and input column metadata to OpenAI</label>`:''}
-        ${state.localVision ? `<label class="field">Local vision model<select id="vision-model">
+        ${state.localVision ? `${roles.length>1?`<label class="field">Main input<select id="vision-primary">${roles.map(role=>`<option ${role===primary?'selected':''} value="${esc(role)}">${esc(role)} · ${esc(state.sources[role].sheet||state.sources[role].name)}</option>`).join('')}</select></label>`:''}
+        <label class="field">Local vision model<select id="vision-model">
           ${state.visionModels.map(model=>`<option value="${esc(model)}" ${model===state.visionModel?'selected':''}>${model==='apple-vision'?'Apple Vision · fast Excel scan':model.endsWith(':9b')?'Qwen 9B · detailed':'Qwen 2B · general'}</option>`).join('')}
         </select></label><p>Scan the clip, then pause on a missed step and choose Read current frame. You can switch models for that frame. A full scan replaces earlier readings.</p>${scanOptions(state.scan)}` : ''}
         <div class="action-row">${state.localVision ? button('read-point','Read current frame','clock','light') : ''}${state.localVision ? button('local-review','Read frames locally','video','primary') : ''}${button('analyze-recording',state.provider==='openai'?'Analyze recording':'Prepare manual review','video','light')}</div>
@@ -235,7 +241,7 @@ export function workspace(root) {
           ${review.ambiguities?.length?`<ul>${review.ambiguities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</div>
           ${review.observations?.length?`<div class="record-list static">${review.observations.map(item=>`<div>
             ${button('seek-recording',`${Number(item.timestamp_start).toFixed(1)}s`, 'clock','light',`data-time="${Number(item.timestamp_start)}"`)}
-            <span><b>${esc(item.observed_action)}</b><small>${esc(item.evidence)}${item.repeated_formula?' · Already counted':Number.isInteger(item.rows_after)?' · '+Number(item.rows_before).toLocaleString()+' → '+item.rows_after.toLocaleString()+' rows':''}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
+            <span><b>${esc(item.observed_action)}</b><small>${item.translated_operations?esc(item.translated_operations.map(label).join(' → '))+' · ':''}${esc(item.evidence)}${item.repeated_formula?' · Already counted':Number.isInteger(item.rows_after)?' · '+Number(item.rows_before).toLocaleString()+' → '+item.rows_after.toLocaleString()+' rows':''}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
           ${readingEditor(review,button)}
           ${review.workflow&&!review.dirty?button('recording-workflow','Review suggested workflow','workflow','light'):''}`:''}
         </div>` : `<label class="field recording">Upload MP4, MOV, or WebM<input id="recording-file" type="file" accept=".mp4,.mov,.webm"></label>`}
@@ -259,6 +265,7 @@ export function workspace(root) {
       <section class="card work-panel" id="sources"><div class="panel-head"><span class="step-index">1</span><div><h2>Add input files</h2><p>Use the same role name when rerunning with a new file.</p></div></div>
         <div class="source-list">${roles.map(role=>sourceCard(role,state.sources[role])).join('')}</div>
         <div class="action-row">${button('add-source','Add input','plus','plain')}</div>
+        ${state.localVision?'<p class="fine">For a lookup, add the referenced sheet as an input. Match its role to the sheet name, using underscores for spaces.</p>':''}
         <details class="expected-panel" ${state.expected?'open':''}><summary>Compare against expected output</summary>
           ${sourceCard('__expected',state.expected,true)}<div class="comparison-options">
           <label class="field">Numeric tolerance<input id="tolerance" type="number" min="0" step="any" value="${esc(state.tolerance)}"></label>
@@ -268,7 +275,7 @@ export function workspace(root) {
       </section>
       <section class="card work-panel" id="instructions"><div class="panel-head"><span class="step-index">2</span><div><h2>Describe the workflow</h2><p>Include the columns, rules, and result you want.</p></div><span class="pill">${esc(label(state.provider || 'Local generator'))}</span></div>
         <label class="field">Workflow instructions<textarea id="instruction" maxlength="4000" rows="5" placeholder="${esc(samplePrompt)}">${esc(state.prompt)}</textarea></label>
-        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light'):''}</div>` : ''}
+        ${state.localVision && !state.recording ? `<div class="action-row">${button('example-video','Try a local video example','video','light')}${button('formula-video','Try a formula recording','grid','light')}${state.visionModels.includes('apple-vision')?button('excel-video','Try Excel formulas','grid','light')+button('complex-video','Try multi-step Excel','grid','light')+button('advanced-video','Try lookup and pivot','grid','light'):''}</div>` : ''}
         ${recordingPanel()}
         <div class="action-row">${state.demo?.workflow ? button('demo-workflow','Load predefined workflow','workflow','light') : ''}${button('generate','Generate workflow','arrow','primary')}${!state.demo && state.expected && Object.values(state.sources).filter(Boolean).length===1 ? button('infer','Infer from file comparison','grid','light') : ''}</div>
       </section>
@@ -412,7 +419,12 @@ export function workspace(root) {
     clearReferenceCheck();
     if (role === '__expected') state.expected = file;
     else state.sources = {...state.sources,[role]:file};
-    if (role !== '__expected') state.recordingReview=null;
+    if (role !== '__expected') {
+      if (state.recordingReview?.readings?.length) {
+        state.recordingReview={readings:state.recordingReview.readings,dirty:true,status:'requires_review',
+          message:'Inputs changed. Rebuild the readings against the selected sheets or scan again.'};
+      } else state.recordingReview=null;
+    }
     if (state.screen === 'new') state.result = null;
   };
   const selected = () => Object.fromEntries(Object.entries(state.sources).filter(([,file])=>file?.id).map(([role,file])=>[role,file.id]));
@@ -541,16 +553,16 @@ export function workspace(root) {
         state.message='File deleted.';
       },'Deleting file…');
     }
-    if (['example-video','formula-video','excel-video','complex-video'].includes(name)) {
+    if (['example-video','formula-video','excel-video','complex-video','advanced-video'].includes(name)) {
       if (Object.values(state.sources).some(Boolean) || state.workflow || state.prompt) {
         if (!window.confirm('Replace the current draft with a synthetic recording example?')) return;
       }
       return job(async()=>{
-        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','example-video':'recording'}[name];
+        const example={'formula-video':'formula','excel-video':'excel','complex-video':'complex','advanced-video':'advanced','example-video':'recording'}[name];
         const sample=await api('/api/recordings/example?example='+example,{method:'POST'});
-        if (example==='excel'||example==='complex') state.visionModel='apple-vision';
+        if (['excel','complex','advanced'].includes(example)) state.visionModel='apple-vision';
         reset();
-        state.sources={input:sample.source};
+        state.sources=sample.inputs||{input:sample.source};
         state.expected=sample.expected;
         state.recording=sample.recording;
         state.message=example==='excel'?'Excel captures loaded. Verify four formulas and a proposed sort against the reference.':'Example ready. Select Read frames locally to propose steps.';
@@ -565,7 +577,7 @@ export function workspace(root) {
       return job(async()=>{
         const inputs=requireFiles();
         const request=(action,data)=>api(endpoint('recordings',state.recording.id,action),{
-          method:'POST',json:{inputs,...data,expected_id:state.expected?.id,
+          method:'POST',json:{inputs,...data,primary:Object.hasOwn(inputs,state.scan.primary)?state.scan.primary:undefined,expected_id:state.expected?.id,
             ordered:state.ordered,tolerance:state.tolerance,
             keys:state.comparisonKeys.split(',').map(key=>key.trim()).filter(Boolean)},
         });
@@ -819,6 +831,11 @@ export function workspace(root) {
     if (input.id==='comparison-keys') state.comparisonKeys=input.value;
     if (input.id==='ordered') state.ordered=input.checked;
     if (input.dataset.scan) state.scan[input.dataset.scan]=input.value;
+    if (input.id==='vision-primary') {
+      state.scan.primary=input.value;
+      state.recordingReview=null;
+      render();
+    }
     if (input.id==='vision-model') state.visionModel=input.value;
     if (input.dataset.reading!==undefined || input.dataset.skip!==undefined) {
       const review=state.recordingReview;
@@ -834,6 +851,23 @@ export function workspace(root) {
     const input=event.target;
     const role=input.dataset.fileRole;
     if (role) upload(role,input.files[0]);
+    if (input.dataset.lookupSheet && input.value) {
+      const file=state.sources[input.dataset.lookupSheet];
+      const sheet=input.value;
+      const key=sheet.replace(/\s+/g,'_');
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(key) ||
+          Object.keys(state.sources).some(name=>name.toLowerCase()===key.toLowerCase())) {
+        state.error='Choose a unique sheet name with letters, numbers, spaces, underscores or hyphens.';
+        render();
+        return;
+      }
+      job(async()=>{
+        const descriptor=await api(endpoint('files',file.id,'/sheet'),{method:'POST',json:{sheet}});
+        setSource(key,descriptor);
+        state.files=[descriptor,...state.files];
+        state.message=`Added ${sheet} as lookup input ${key}.`;
+      },'Reading lookup worksheet…');
+    }
     if (input.dataset.resheet) {
       const target=input.dataset.resheet;
       const file=target==='__expected' ? state.expected : state.sources[target];

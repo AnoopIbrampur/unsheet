@@ -15,9 +15,9 @@ def run_cli(workflow, arguments=None):
 
     parser = argparse.ArgumentParser(description=workflow["name"])
     parser.add_argument("--input", action="append", required=True, metavar="[ID=]PATH",
-                        help="Input CSV or XLSX path. Repeat with ID=PATH for multiple inputs.")
+                        help="Input CSV, XLSX or XLSM path. Repeat with ID=PATH for multiple inputs.")
     parser.add_argument("--sheet", action="append", default=[], metavar="[ID=]SHEET",
-                        help="XLSX worksheet name. Use ID=SHEET for multiple inputs.")
+                        help="XLSX or XLSM worksheet name. Use ID=SHEET for multiple inputs.")
     parser.add_argument("--output", required=True, type=Path, help="Path for the result CSV.")
     args = parser.parse_args(arguments)
     try:

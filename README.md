@@ -26,7 +26,7 @@ The local generator supports named-column instructions with explicit operations.
 
 ## Core capabilities
 
-- **Data intake.** CSV and XLSX, worksheet selection, inferred schema, nulls, duplicates, and a bounded preview.
+- **Data intake.** CSV, XLSX and XLSM worksheet data, worksheet selection, inferred schema, nulls, duplicates, and a bounded preview.
 - **Workflow review.** Exact source-to-result comparison can propose column selection, renaming, and deduplication. Editable ordered steps, 25 deterministic operations, explicit assumptions, and saved definition versions.
 - **Execution.** Multi-input joins and reconciliation, step-level row and null counts, CSV output, persisted runs, and reruns with new inputs.
 - **Validation.** Expected-output comparison supports numeric tolerance, ordered or unordered rows, and optional key matching.
@@ -45,15 +45,17 @@ Watch the [44-second captioned walkthrough](docs/media/unsheet-tour.mp4) or open
 
 ## Try local video analysis without an API key
 
+On a Mac with developer tools, open [New workflow](http://127.0.0.1:8765/app#new) and choose **Try lookup and pivot → Read frames locally**. The simulated recording maps seven orders to regions, removes a duplicate, keeps Open orders and summarizes sales by quarter. Review the translated steps and reference check before running. The recording shows a short VBA procedure. Unsheet never runs it.
+
 Choose **Try multi-step Excel → Read frames locally** on a Mac with Xcode Command Line Tools. Check the seven-step draft against the included reference before running. The [local recording guide](docs/LOCAL_VISION.md) explains repeated formulas, filter changes and the two sort levels.
 
 For a shorter example, open [New workflow](http://127.0.0.1:8765/app#new) and choose **Try Excel formulas → Read frames locally**. Apple Vision reads four formula bars and a sort dialog from Excel window captures with synthetic orders. Check the proposed sort and fill-down assumptions, then review and run the workflow. The helper compiles on first use.
 
 With Apple Vision or a supported local Qwen model in Ollama on 127.0.0.1:11434, open **New workflow → Try a local video example → Read frames locally**. Review the timestamp evidence, select **Review suggested workflow**, then **Run workflow**. The six-row sample should produce West 220, Northeast 220 and Midwest 114. The example uses the same recording path as a user upload.
 
-For a formula example, open [New workflow](http://127.0.0.1:8765/app#new), choose **Try a formula recording**, then **Read frames locally**. The clip shows four operations. Check that `=B2*C2` uses Units and Price. Review and run the draft. The expected regional totals are West 40 and North 30. All four examples include synthetic inputs and independent reference files.
+For a formula example, open [New workflow](http://127.0.0.1:8765/app#new), choose **Try a formula recording**, then **Read frames locally**. The clip shows four operations. Check that `=B2*C2` uses Units and Price. Review and run the draft. The expected regional totals are West 40 and North 30. All five examples include synthetic inputs and independent reference files.
 
-Apple Vision reads up to 24 frames per scan. Selecting Qwen sends up to eight frames to local Ollama. Use **Focus on part of the recording** to rescan a time range or choose one display. It reads visible English operation titles, dialogs and same-row arithmetic. You can select 9B if installed, resample a paused frame or [correct the readings](docs/LOCAL_VISION.md) without a second model call. Supported instructions are matched to a single sheet by the local parser. Review every proposal. Short actions, speech, and uncaptioned gestures can be missed. Written instructions are handled separately through **Generate workflow**. Run `npm test --prefix tests/browser -- --vision` with a supported Chrome installation for a live local check.
+Apple Vision reads up to 24 frames per scan. Selecting Qwen sends up to eight frames to local Ollama. Use **Focus on part of the recording** to rescan a time range or choose one display. It reads visible English operation titles, dialogs and same-row arithmetic. You can select 9B if installed, resample a paused frame or [correct the readings](docs/LOCAL_VISION.md) without a second model call. The local parser checks actions against one main input and up to eleven lookup inputs. Review every proposal. Short actions, speech, and uncaptioned gestures can be missed. Written instructions are handled separately through **Generate workflow**. Run `npm test --prefix tests/browser -- --vision` with a supported Chrome installation for a live local check.
 
 ## Reusing a report when the export changes
 

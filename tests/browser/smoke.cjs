@@ -82,6 +82,67 @@ const assert = require('node:assert/strict');
     console.log('Model selection, single-frame sampling and offline correction passed.');
     return;
   }
+  const freight=process.argv.includes('--freight');
+  if (process.argv.includes('--advanced') || freight) {
+    if (freight) {
+      async function upload(role,data){
+        await page.getByLabel('Upload '+role,{exact:true}).setInputFiles({
+          name:role+'.csv',mimeType:'text/csv',buffer:Buffer.from(data)});
+        await page.getByText(role+'.csv uploaded.').waitFor();
+      }
+      await upload('input','Depot,Service,Pallets,Lane\nHarbor,Rush,7,South\nHarbor,Ground,8,North\nMetro,Rush,9,North\nMetro,Rush,12,North');
+      page.once('dialog',dialog=>dialog.accept('Fees'));
+      await page.getByRole('button',{name:'Add input',exact:true}).click();
+      await upload('Fees','City,Speed,Fee\nHarbor,Rush,12\nHarbor,Ground,8\nMetro,Rush,4');
+      await page.getByText('Compare against expected output',{exact:true}).click();
+      await upload('__expected','Lane,Ground,Rush\nNorth,64,84');
+      await page.getByText('Reference screen recording',{exact:true}).click();
+      await page.locator('#recording-file').setInputFiles(path.join(__dirname,'fixtures/freight.mp4'));
+      await page.getByText('Recording uploaded.').waitFor();
+    } else if (process.argv.includes('--workbook')) {
+      const book=require('node:child_process').execFileSync(process.env.UNSHEET_PYTHON||'python3',
+        ['-c',"import sys;sys.path.insert(0,'tests');from test_advanced_review import synthetic_book;sys.stdout.buffer.write(synthetic_book())"]);
+      await page.getByLabel('Upload input').setInputFiles({name:'orders.xlsm',mimeType:'application/octet-stream',buffer:book});
+      await page.getByText('orders.xlsm uploaded.').waitFor();
+      await page.getByLabel('Add a lookup worksheet').selectOption('West');
+      await page.getByText('Added West as lookup input West.').waitFor();
+      await page.getByText('Compare against expected output',{exact:true}).click();
+      await page.getByLabel('Upload __expected').setInputFiles(path.join(repo,'examples/expected_outputs/advanced.csv'));
+      await page.getByText('advanced.csv uploaded.').waitFor();
+      await page.getByText('Reference screen recording',{exact:true}).click();
+      await page.locator('#recording-file').setInputFiles(path.join(repo,'docs/media/advanced-recording.mp4'));
+      await page.getByText('Recording uploaded.').waitFor();
+    } else {
+      await page.getByRole('button',{name:'Try lookup and pivot'}).click();
+    }
+    const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/local'),{timeout:180000});
+    await page.getByRole('button',{name:'Read frames locally'}).click();
+    let review=await (await response).json();
+    console.log(review.message,review.ambiguities);
+    if (process.argv.includes('--workbook')) {
+      assert.equal(review.workflow,null);
+      assert.match(review.ambiguities.join(' '),/Rates/);
+      await page.getByText('Correct frame readings').click();
+      const fields=page.locator('[data-reading="0"][data-key="controls"]');
+      await fields.fill((await fields.inputValue()).replaceAll('Rates!', 'West!'));
+      const rebuilt=page.waitForResponse(r=>r.url().endsWith('/propose'));
+      await page.getByRole('button',{name:'Rebuild suggestion'}).click();
+      review=await (await rebuilt).json();
+    }
+    assert.deepEqual(review.workflow?.steps.map(s=>s.operation),
+      ['lookup',freight?'calculate':'drop_duplicates','filter','pivot']);
+    if (freight) assert.deepEqual(review.workflow.steps[0].extra_keys,['Speed']);
+    else assert(review.observations.some(item=>item.observed_action==='Building PivotTable'));
+    assert.equal(review.reference_check.matched,true);
+    await page.getByRole('button',{name:'Review suggested workflow'}).click();
+    await page.locator('[data-action="edit-step"]').first().click();
+    await page.getByRole('button',{name:'Apply edit'}).click();
+    await page.getByRole('button',{name:'Run workflow'}).click();
+    await page.getByText('Verified against expected').waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('Verified multi-sheet lookup, translated macro and quarterly pivot.');
+    return;
+  }
   if (process.argv.includes('--complex')) {
     // Exercise the actual sampler on lossy re-encodes of the same recording.
     const variant=process.argv.find(arg=>['--compressed','--reduced'].includes(arg));

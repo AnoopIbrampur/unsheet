@@ -14,7 +14,7 @@ See the [captioned walkthrough](media/unsheet-tour.mp4), [local video correction
 ## What shipped
 
 - A landing page with a computed interactive pipeline preview and a local dashboard backed by persisted workflow and run counts.
-- CSV and XLSX intake, alternate worksheet selection, schema, row previews, and file removal.
+- CSV, XLSX and data-only XLSM intake, alternate worksheet selection, schema, row previews, and file removal.
 - Explainable proposal review, editable steps, 25 registered operations, multi-input reconciliation, before/after and expected-output validation.
 - Workflow and version storage, version drafts, execution history, downloadable CSV, JSON definition, validation JSON, and standalone Python.
 - Four repeatable synthetic demos with independent reference results.

@@ -13,7 +13,7 @@ from threading import Lock
 from .engine import (Context, REGISTRY, MAX_STEPS, WorkflowError, compare, validate_workflow,
                      AGGREGATION_ALIASES, AGGREGATIONS)
 from .formulas import formula_step
-from . import mac_vision, excel_evidence
+from . import mac_vision, excel_evidence, lookups, pivot_evidence, macro_evidence
 from .providers import ProviderError, _next_columns, _one, _parse_clause, _slug, _value
 
 MODEL = "qwen3.5:2b"
@@ -75,6 +75,8 @@ def read_frame(image, model=MODEL, *, retry=False):
                        "Copy the main heading and the subtitle exactly. For controls, copy any visible "
                        "selected action, field, operator, value, group, function, new column and exact formula "
                        "from the active toolbar, menu, or dialog as newline-separated text. Preserve the labels and values. "
+                       "For PivotTable Fields use heading PivotTable and transcribe Rows, Columns, Values and Filters. "
+                       "For a VBA editor use heading Review macro. Never infer actions from a macro name. "
                        "Ignore decoration, column headers, and data cells. Use an empty string for each "
                        "field that has no readable evidence."),
         }],
@@ -113,7 +115,7 @@ def _extract_text(result):
     return tuple(result[field].strip()[:500] for field in TEXT_FIELDS)
 
 
-def _control_step(heading, evidence, columns, table=None):
+def _control_step(heading, evidence, columns, table=None, tables=None):
     fields = {}
     for line in evidence.splitlines():
         label, separator, value = line.partition(":")
@@ -130,6 +132,10 @@ def _control_step(heading, evidence, columns, table=None):
     if action in {"calculate", "calculated column", "add column", "new column", "formula", "create calculated column"}:
         target = target or column
     if target and formula:
+        if tables:
+            lookup = lookups.lookup_step(target, formula, columns, tables, next(iter(tables)))
+            if lookup:
+                return lookup
         return formula_step(target, formula, columns, table)
     if action in {"group by", "group rows", "summarize", "aggregate", "pivot table"}:
         group = fields.get("group by") or fields.get("rows")
@@ -176,7 +182,7 @@ def _control_step(heading, evidence, columns, table=None):
     return None
 
 
-def _caption_step(heading, subtitle, columns, table=None):
+def _caption_step(heading, subtitle, columns, table=None, tables=None):
     title = heading.strip(" .")
     if re.fullmatch(r"(remove|drop) duplicate(s| .+)", title, re.I):
         key = re.fullmatch(r"keep the first row for each (.+)", subtitle.strip(" ."), re.I)
@@ -194,14 +200,18 @@ def _caption_step(heading, subtitle, columns, table=None):
     title = re.sub(r"^total ", "sum ", title, flags=re.I)
     step = _parse_clause(title, columns)
     if step["operation"] == "calculate":
+        if tables:
+            lookup = lookups.lookup_step(step["column"], step["expression"], columns, tables, next(iter(tables)))
+            if lookup:
+                return lookup
         return formula_step(step["column"], step["expression"], columns, table)
     return step
 
 
-def _interpret(heading, subtitle, controls, columns, table=None):
-    control = _control_step(heading, "\n".join((subtitle, controls)), columns, table)
+def _interpret(heading, subtitle, controls, columns, table=None, tables=None):
+    control = _control_step(heading, "\n".join((subtitle, controls)), columns, table, tables)
     try:
-        caption = _caption_step(heading, subtitle, columns, table)
+        caption = _caption_step(heading, subtitle, columns, table, tables)
     except ProviderError:
         if control:
             return control
@@ -211,10 +221,15 @@ def _interpret(heading, subtitle, controls, columns, table=None):
     return caption
 
 
-def _actions(evidence, columns, table):
+def _actions(evidence, columns, table, tables):
     heading, subtitle, controls = evidence
-    if _slug(heading) != "sort levels":
-        return [_interpret(heading, subtitle, controls, columns, table)]
+    action = _slug(heading)
+    if action in {"pivottable", "pivot table", "pivottable fields", "pivot table fields"}:
+        return [pivot_evidence.pivot_step(controls, columns)]
+    if action == "macro":
+        return macro_evidence.macro_steps(controls, columns, len(table["rows"]) if table else None)
+    if action != "sort levels":
+        return [_interpret(heading, subtitle, controls, columns, table, tables)]
     lines = controls.splitlines()
     if len(lines) not in range(4, 13, 2):
         raise ProviderError("Check every sort level and direction.")
@@ -240,9 +255,9 @@ def _actions(evidence, columns, table):
     return groups[::-1]
 
 
-def _preview(table, steps, role):
+def _preview(table, steps, tables):
     """Apply validated registry steps in memory without saving a run or exporting."""
-    context = Context({role: table}, [])
+    context = Context(tables, [])
     before = len(table["rows"])
     for step in steps:
         table = REGISTRY[step["operation"]].apply(table, step, context)
@@ -267,8 +282,8 @@ def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None)
     started = clock.monotonic()
     native = model == mac_vision.MODEL
     frames = _validated_frames(frames, metadata["duration"], 24 if native else 8)
-    if len(tables) != 1:
-        raise ProviderError("Use one source spreadsheet for local recording review.")
+    if not 1 <= len(tables) <= 12:
+        raise ProviderError("Select the main spreadsheet and up to eleven lookup tables.")
     columns = next(iter(tables.values()))["columns"].copy()
     if prior is not None:
         if not isinstance(prior, list) or len(prior) > 32:
@@ -306,7 +321,7 @@ def review(metadata, tables, frames, model=MODEL, prior=None, *, reference=None)
                             reading = closer
                     readings.append(reading | {"time": frame["time"]})
                     try:
-                        step = _interpret(*_extract_text(reading), columns)
+                        step = _actions(_extract_text(reading), columns, None, tables)[0]
                         updated = _next_columns(columns, step)
                         if updated and len(set(updated)) == len(updated):
                             columns = updated
@@ -348,7 +363,8 @@ def _reference_check(current, reference):
     except WorkflowError as exc:
         return {"matched": None, "message": f"Could not check the reference. {exc}"}
     if report["matched"]:
-        message = f"Draft matches the reference under your comparison settings ({report['output_rows']:,} rows)."
+        unit = "row" if report["output_rows"] == 1 else "rows"
+        message = f"Draft matches the reference under your comparison settings ({report['output_rows']:,} {unit})."
     else:
         details = []
         for key, label in (("missing_columns", "Missing columns"), ("extra_columns", "Unexpected columns")):
@@ -367,11 +383,16 @@ def _reference_check(current, reference):
     return {"matched": report["matched"], "message": message}
 
 
+_REVIEW = {"check formula bar", "check filter column", "review filter settings", "review sort settings",
+           "review macro", "macros", "run macro", "macro dialog", "review pivottable", "review pivot table"}
+
+
 def propose(metadata, tables, readings, *, model=None, initial_columns=None, reference=None):
     """Rebuild from timestamped observations, including explicit user corrections."""
-    if len(tables) != 1 or not isinstance(readings, list) or not 1 <= len(readings) <= 32:
-        raise ProviderError("Use one spreadsheet and 1–32 readings.")
-    role, table = next(iter(tables.items()))
+    if not 1 <= len(tables) <= 12 or not isinstance(readings, list) or not 1 <= len(readings) <= 32:
+        raise ProviderError("Use 1–12 input sheets and 1–32 readings.")
+    table = next(iter(tables.values()))
+    inputs = [{"id": role, "required_columns": data["columns"]} for role, data in tables.items()]
     source = table["columns"]
     columns = (initial_columns or source).copy()
     observations, steps, ambiguities = [], [], []
@@ -379,8 +400,9 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
     current = None if initial_columns else table
     formulas, filters = {}, {}
     blocked = False
+    macro_seen = False
     readable = 0
-    for item in readings:
+    for i, item in enumerate(readings):
         time = item.get("time") if isinstance(item, dict) else None
         if type(time) not in (int, float) or not previous_time < time <= metadata["duration"] + 0.05 or time < 0:
             raise ProviderError("Readings must be in timestamp order within the recording.")
@@ -395,28 +417,46 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
             observations[-1]["timestamp_end"] = time
             continue
         previous_evidence = evidence
+        if pivot_evidence.building(item, readings[i+1:]):
+            observations.append({
+                "timestamp_start": time, "timestamp_end": time, "observed_action": "Building PivotTable",
+                "evidence": controls + "\nIncluded in the next layout.", "proposed_operation": None,
+                "requires_confirmation": True,
+            })
+            continue
         operation = None
         preview = {}
         try:
+            action = _slug(heading)
             if not (heading or controls):
                 raise ProviderError("No readable action label or controls. Check this frame.")
-            if _slug(heading) in {"check formula bar", "check filter column", "review filter settings", "review sort settings"}:
+            # A referenced field may have been absent during OCR because an
+            # earlier lookup was misread. Revalidate complete settings after edits.
+            if action in {"review pivottable", "review pivot table"} and controls:
+                heading, subtitle = "PivotTable", "Rechecked the recorded fields against the current columns."
+                action = "pivottable"
+                evidence = (heading, subtitle, controls)
+            if action in _REVIEW:
                 raise ProviderError(subtitle or "Unclear controls. Correct the reading or skip this frame.")
-            actions = _actions(evidence, columns, current)
+            if action == "macro" and macro_seen:
+                raise ProviderError("More than one macro view. Keep the final complete procedure and rebuild.")
+            actions = _actions(evidence, columns, current, tables)
             checked = validate_workflow({
-                "name": "Recording draft", "inputs": [{"id": role, "required_columns": source}],
+                "name": "Recording draft", "inputs": inputs,
                 "steps": actions,
             })["steps"]
             converted = _next_columns(columns, checked[0])
             if not converted or len(set(converted)) != len(converted):
                 raise ProviderError("This action would leave empty or duplicate column names.")
             operation = checked[0]["operation"]
-            is_formula = operation in ("calculate", "conditional")
+            is_formula = operation in ("calculate", "conditional", "lookup")
             target = checked[0].get("column")
-            if operation == "filter" and target in filters and filters[target][0] != checked:
-                blocked = True
-                raise ProviderError(f"Filter for {target!r} changed since {filters[target][1]:.1f}s. "
-                                    "Check which setting was applied and skip the other reading.")
+            for part in checked:
+                field = part.get("column")
+                if part["operation"] == "filter" and field in filters and filters[field][0] != part:
+                    blocked = True
+                    raise ProviderError(f"Filter for {field!r} changed since {filters[field][1]:.1f}s. "
+                                        "Check which setting was applied and skip the other reading.")
             if is_formula and target in formulas:
                 old, when = formulas[target]
                 if old != checked:
@@ -432,18 +472,23 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
                 if current is not None:
                     before = len(current["rows"])
                     try:
-                        current, warnings = _preview(current, checked, role)
+                        current, warnings = _preview(current, checked, tables)
                     except (ArithmeticError, WorkflowError) as exc:
                         blocked = True
                         raise ProviderError(f"Local check failed. {exc}") from exc
+                    converted = current["columns"]
                     preview.update(rows_before=before, rows_after=len(current["rows"]))
                     for warning in warnings:
                         ambiguities.append(f"{time:.1f}s · {warning}"[:500])
+                if action == "macro":
+                    macro_seen = True
+                    preview["translated_operations"] = [part["operation"] for part in checked]
+                for part in checked:
+                    if part["operation"] == "filter":
+                        filters[part["column"]] = part, time
                 if is_formula:
                     formulas[target] = checked, time
-                elif operation == "filter":
-                    filters[target] = checked, time
-                elif operation == "group_by":
+                elif operation in {"group_by", "pivot"}:
                     formulas.clear()
                     filters.clear()
                 elif operation in {"rename", "select", "drop"}:
@@ -456,8 +501,11 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
             previous_step = checked
         except (WorkflowError, ProviderError) as exc:
             operation = previous_step = None
-            if _slug(heading) in {"check formula bar", "check filter column", "review filter settings", "review sort settings",
-                                  "sort levels", "calculated column"}:
+            if action == "pivottable" and _slug(item["heading"]).startswith("review"):
+                heading, subtitle = "Review PivotTable", str(exc)[:500]
+            if action in _REVIEW | {"sort levels", "calculated column", "macro", "pivot table", "pivottable",
+                                     "pivottable fields", "pivot table fields"} or re.search(
+                                         r"(?:XLOOKUP|VLOOKUP|INDEX)\s*\(", heading + " " + controls, re.I):
                 blocked = True
             ambiguities.append(f"{time:.1f}s · {exc}"[:500])
         observations.append({
@@ -470,12 +518,18 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
     workflow = None
     if steps and not blocked:
         assumptions = ["Confirm the proposed operations against the recording before running."]
+        if macro_seen:
+            assumptions.append("Only the visible table operations were translated. No VBA ran. Verify ranges and order.")
+        if any(step["operation"] == "lookup" for step in steps):
+            assumptions.append("Check lookup sheets, row bounds, duplicate keys and missing values. Row 1 is the header.")
+        if any(step["operation"] == "pivot" for step in steps):
+            assumptions.append("The pivot is a flat table in source order. Confirm grouping, totals and report filters.")
         if any(step["operation"] in ("calculate", "conditional") for step in steps):
             assumptions.append("Check each formula. Cell letters use the current column order starting at A, "
                                "with one header row. Verify fill-down, numeric cells and the capitalization of IF comparisons.")
         workflow = validate_workflow({
             "name": "Recording draft", "summary": "Steps inferred from spreadsheet labels and controls.",
-            "inputs": [{"id": role, "required_columns": source}],
+            "inputs": inputs,
             "steps": steps, "assumptions": assumptions,
             "warnings": ambiguities[:40], "expected_output_schema": columns,
         })

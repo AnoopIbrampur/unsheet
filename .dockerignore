@@ -14,3 +14,7 @@
 !examples/expected_outputs/excel.csv
 !examples/expected_outputs/complex.csv
 !docs/media/complex-recording.mp4
+!docs/media/advanced-recording.mp4
+!examples/datasets/advanced.csv
+!examples/datasets/territories.csv
+!examples/expected_outputs/advanced.csv

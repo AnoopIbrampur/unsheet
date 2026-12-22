@@ -1,0 +1,8 @@
+Order,SKU,Quarter,Status,Sales
+701,AX,Q1,Open,120
+702,BY,Q2,Open,85
+703,CZ,Q1,Open,40
+704,BY,Q1,Closed,600
+705,AX,Q2,Open,55
+706,BY,Q1,Open,90
+702,BY,Q2,Open,85

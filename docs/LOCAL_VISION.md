@@ -1,5 +1,23 @@
 # Local recording review
 
+## Try a lookup, recorded macro and pivot
+
+In [New workflow](http://127.0.0.1:8765/app#new), choose **Try lookup and pivot → Read frames locally**. The [15-second simulated clip](media/advanced-recording.mp4) shows an XLOOKUP, a short procedure in the VBA editor and a PivotTable pane changing over three frames. Apple Vision reads the images locally. The expected spreadsheet is only used after the proposed steps have been evaluated.
+
+1. Compare [orders](../examples/datasets/advanced.csv) with the [Rates input](../examples/datasets/territories.csv). Each SKU should return one region.
+2. Check that the two translated actions remove the repeated order 702 and exclude the closed order 704. Confirm this is what the author intended. Showing code does not establish that it ran.
+3. Confirm one pivot groups the five remaining records by region and quarter. The [reference](../examples/expected_outputs/advanced.csv) should show East with 160 and 55, and West with 90 and 85.
+4. Choose **Review suggested workflow → Run workflow**. The exported Python script uses the same registered operations. Use Python for lookups because the SQL exporter does not implement them.
+
+### Using your own inputs
+
+Choose the main worksheet first. For a second sheet from that workbook, use **Add a lookup worksheet**. For separate files use **Add input** and give the role the name in the formula, such as `Rates` or `Price_List` for a sheet named Price List. Select **Main input** when more than one source is attached. After adding a missing sheet or correcting a misread field, choose **Correct frame readings → Rebuild suggestion**. Rebuilding checks the pivot against the updated columns without another model call.
+
+- **Lookups** support exact XLOOKUP, VLOOKUP with FALSE or 0, and INDEX with MATCH using 0. Examples include `=IFNA(VLOOKUP(B2,Rates!$A$2:$C$50,3,FALSE),0)` and `=XLOOKUP(1,(Fees!A:A=A2)*(Fees!B:B=B2),Fees!C:C)`. Two to six paired equality conditions can share a row and lookup range. Literal fallbacks cover missing keys. Duplicate keys use the first match unless reverse XLOOKUP requests the last. Check the warning before rerunning on another file.
+- **PivotTables** need visible field assignments and an explicit aggregation. The reader combines adjacent setup frames when the later layout preserves prior fields. A pivot supports one column dimension and one measure, or multiple measures without a column dimension. It produces a flat table in first-seen order. Report filters need separate review.
+- **Macros** require the full, short procedure and the Visual Basic editor title in view. The reader accepts a restricted subset of full-table RemoveDuplicates, AutoFilter and Sort statements on an A1 region. Only proposed spreadsheet transformations can run. Unsupported statements, partial procedures or a Run Macro dialog require review. Check corrections to quotation marks. Never enable macros for Unsheet.
+- **Limits** include a 500-character controls field per reading and 256 characters per formula. Capture headers and the cell address. Keep rows contiguous and use fixed ranges or structured references. Filtered rows, case-sensitive comparisons and ranges that move with each row may differ from Excel. XLSM is read as saved worksheet data. Embedded projects are never executed.
+
 ## Check a multi-step workflow
 
 In a [new workflow](http://127.0.0.1:8765/app#new) on macOS with Xcode Command Line Tools, choose **Try multi-step Excel → Read frames locally**. This [14.7-second clip](media/complex-recording.mp4) combines Excel window captures using synthetic data and a simulated two-level sort dialog. It shows a calculation, a filter, an overview with no action, a repeated calculation, three more formulas and a sort. Review the observations and check the [expected output](../examples/expected_outputs/complex.csv).
@@ -16,15 +34,18 @@ If two formulas disagree on the same output or two different filters appear on t
 
 On macOS with Xcode Command Line Tools, choose **Try Excel formulas → Read frames locally**. The [Excel clip](media/excel-recording.mp4) uses real window captures with synthetic orders. Check Total, Net, Large and Margin, then confirm that sorting by Total descending is intended. The dialog shows a selection and cannot prove the user applied it. The opening overview has no action. Select **Review suggested workflow → Run workflow** and compare against the [reference](../examples/expected_outputs/excel.csv).
 
-For your own video, add one source spreadsheet and upload a browser-decodable recording. Keep the cell address, formula bar, column letters and headers visible. Under **Focus on part of the recording**, choose a screen area or rescan a time interval. Earlier readings provide the column order, and readings outside the interval are preserved. Rebuild any manual edits before rescanning.
+For your own video, add a main spreadsheet and any lookup inputs and upload a browser-decodable recording. Keep the cell address, formula bar, column letters and headers visible. Under **Focus on part of the recording**, choose a screen area or rescan a time interval. Earlier readings provide the column order, and readings outside the interval are preserved. Rebuild any manual edits before rescanning.
 
-Apple Vision uses up to 192 thumbnail probes and 24 selected JPEGs per scan. The sampler checks small areas around the formula bar for subtle changes. Wide frames with no recognized text get another pass over the top half. A missing dropdown title or unclear formula destination can trigger one enlarged read. The retry must agree with the earlier condition or formula. The local server compiles the bundled Swift helper on first use in each process. Qwen via local Ollama uses up to 48 probes and eight frames. Neither path makes an OpenAI request or sends spreadsheet rows to a model separately. Any data visible in a frame is part of the image.
+Apple Vision uses up to 192 thumbnail probes and 24 selected JPEGs per scan. The sampler checks small areas around the formula bar and right-hand field pane for subtle changes. Wide frames with no recognized text get another pass over the top half. A missing dropdown title or unclear formula destination can trigger one enlarged read. The retry must agree with the earlier condition or formula. The local server compiles the bundled Swift helper on first use in each process. Qwen via local Ollama uses up to 48 probes and eight frames. Neither path makes an OpenAI request or sends spreadsheet rows to a model separately. Any data visible in a frame is part of the image.
 
 On the development Mac, first-time setup and analysis took about 31 seconds. Warm Chrome scans of the 11.5-second Excel clip took 1.6–2.2 seconds including sampling. Five proposed steps produced matching results after a partial rescan. A second widescreen formula and filter test retained all three expected orders. These timings exclude execution. A two-minute synthetic sampling test captured all 24 five-second formula changes in 6.5 seconds before OCR. These are controlled examples.
 
 Run the following with Chrome and the browser test dependencies installed on a supported Mac. The commands with FFMPEG also require FFmpeg. The original multi-step example and both re-encodes produced the seven expected steps and matched the reference in Chrome on the development Mac. These variants test compression and resolution on the same content.
 
 ```sh
+node tests/browser/smoke.cjs --advanced
+node tests/browser/smoke.cjs --advanced --workbook
+node tests/browser/smoke.cjs --freight
 node tests/browser/smoke.cjs --complex
 FFMPEG=ffmpeg node tests/browser/smoke.cjs --complex --compressed
 FFMPEG=ffmpeg node tests/browser/smoke.cjs --complex --reduced
@@ -35,9 +56,11 @@ FFMPEG=ffmpeg node tests/browser/sampling.cjs
 
 Ollama transcribes visible action captions and active controls. Recognized filter, sort, and deduplication controls can supply fields such as column, comparison and direction. Explicit captions can describe other supported operations. Unsheet checks proposals against the source headers and transformation registry, and shows readings that are unclear or conflict. Review the evidence and draft before running it. A proposal and a successful run have separate statuses, and an expected-output file can independently verify the result.
 
-Small or short-lived changes can fall between probes, especially in long recordings. Resampling, zooming in before capture, and leaving a settings dialog visible can help. OCR may misread screen text or miss controls. A change in displayed table rows alone does not establish a business rule. The local path currently uses one source spreadsheet and reads image evidence only. Audio and written instructions are outside this path.
+Small or short-lived changes can fall between probes, especially in long recordings. Resampling, zooming in before capture, and leaving a settings dialog visible can help. OCR may misread screen text or miss controls. A change in displayed table rows alone does not establish a business rule. Local recognition uses image evidence and the selected inputs. Audio and written instructions are outside this path.
 
 ## Verification
+
+The advanced fixture is generated by `tests/browser/advanced-fixture.cjs` from synthetic data using Chrome and FFmpeg. The workbook check intentionally binds the second worksheet under a different name, corrects the recorded formula and verifies the rebuilt result. The separate simulated freight clip uses a two-field rate lookup, ROUND, a numeric macro filter and a labeled pivot. Its reference contains 64 for Ground and 84 for Rush. These clips exercise parser and OCR behavior under controlled conditions. They do not establish an accuracy rate for unfamiliar user recordings.
 
 - With the bundled nine-second synthetic sales MP4, real Chrome and the installed Qwen model proposed three ordered operations. The browser smoke ran the draft and verified its output against the included expected CSV.
 - A separate synthetic 5.2-second MP4 showed an accounts sheet, a filter dialog with `Column: Status`, `Operator: equals`, and `Value: Open`, and a sort dialog with `Column: Revenue` and `Order: Descending`. The sampler retained three frames at roughly 0.87, 2.25, and 3.98 seconds. The model read both dialogs, proposed filter and sort, and left the introductory heading unmatched. Execution kept the two open rows and ordered revenue as 20, then 10. This clip was regenerated in a scratch workspace for the check.
