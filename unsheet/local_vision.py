@@ -167,6 +167,19 @@ def _retry_lookup(reading, image, reader, columns, tables):
 
 def _control_step(heading, evidence, columns, table=None, tables=None):
     fields = {}
+    # Qwen can transcribe the workbook title as the heading and put the
+    # active dialog title above its labeled settings. Preserve the raw text.
+    title, _, rest = evidence.strip().partition("\n")
+    panel = _slug(title)
+    embedded = panel in {"sort range", "sort rows", "remove duplicates", "filter rows",
+                         "group by", "fill missing", "rename column", "calculated column"}
+    if embedded:
+        if not rest or any(":" not in row for row in rest.splitlines()):
+            raise ProviderError("Check the visible dialog and all its settings.")
+        outer = _slug(heading)
+        if outer and outer != panel and not outer.endswith((" workbook", " worksheet")):
+            raise ProviderError("The visible heading and dialog suggest different steps.")
+        heading = title
     for line in evidence.splitlines():
         label, separator, value = line.partition(":")
         if separator:
@@ -176,6 +189,9 @@ def _control_step(heading, evidence, columns, table=None, tables=None):
                 raise ProviderError("The same visible control has conflicting values.")
             fields[key] = value
     action = _slug(fields.get("action") or heading)
+    if embedded and (action != panel or
+                     (panel != "calculated column" and ("formula" in fields or "expression" in fields))):
+        raise ProviderError("The visible action conflicts with the dialog settings.")
     column = fields.get("column") or fields.get("field")
     formula = fields.get("formula") or fields.get("expression")
     target = fields.get("new column") or fields.get("output column")
@@ -499,7 +515,44 @@ def _corroborated(timeline, i):
     return False
 
 
-def propose(metadata, tables, readings, *, model=None, initial_columns=None, reference=None):
+def _near_column(a, b):
+    """Allow one inserted, omitted, transposed or misread character."""
+    if abs(len(a)-len(b)) > 1 or min(len(a), len(b)) < 4:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), len(a))
+    if len(a) != len(b):
+        return a[i:] == b[i+1:]
+    return i < len(a) and (a[i+1:] == b[i+1:] or
+                           (a[i:i+2] == b[i:i+2][::-1] and a[i+2:] == b[i+2:]))
+
+
+def _column_repair(item, columns):
+    # Only explicit field selectors can be repaired. Never modify criteria,
+    # formula expressions, VBA, or a destination name.
+    if _slug(item["heading"]) not in {"filter rows", "filter", "sort range", "sort rows",
+                                     "remove duplicates", "rename column", "fill missing", "group by"}:
+        return None
+    lines = item["controls"].splitlines()
+    changed = []
+    for i, line in enumerate(lines):
+        key, sep, raw = line.partition(":")
+        if not sep or _slug(key) not in {"column", "field", "group by"}:
+            continue
+        name = _slug(raw)
+        if not name or any(_slug(c) == name for c in columns):
+            continue
+        options = [c for c in columns if _near_column(name, _slug(c))]
+        if len(options) != 1 or any(ch in options[0] for ch in "\r\n"):
+            return None
+        lines[i] = key + ": " + options[0]
+        changed.append(i)
+    if len(changed) == 1:
+        return dict(item, controls="\n".join(lines))
+
+
+def propose(metadata, tables, readings, *, model=None, initial_columns=None, reference=None, suggest=True):
     """Rebuild from timestamped observations, including explicit user corrections."""
     if not 1 <= len(tables) <= 12 or not isinstance(readings, list) or not 1 <= len(readings) <= 32:
         raise ProviderError("Use 1–12 input sheets and 1–32 readings.")
@@ -513,6 +566,7 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
     formulas, filters = {}, {}
     blocked = False
     macro_seen = False
+    repairs = {}
     readable = 0
     for item in readings:
         _extract_text(item)
@@ -629,6 +683,11 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
             previous_step = checked
         except (WorkflowError, ProviderError) as exc:
             operation = previous_step = None
+            if suggest and initial_columns is None:
+                replacement = _column_repair(item, columns)
+                if replacement:
+                    repairs[i] = replacement
+                    blocked = True
             if action == "pivottable" and _slug(item["heading"]).startswith("review"):
                 heading, subtitle = "Review PivotTable", str(exc)[:500]
             if action in _REVIEW | {"sort levels", "calculated column", "macro", "pivot table", "pivottable",
@@ -669,6 +728,18 @@ def propose(metadata, tables, readings, *, model=None, initial_columns=None, ref
     if blocked:
         prefix = "Resolve the flagged readings and rebuild before running. " + prefix
     check = {}
+    if repairs and len(repairs) <= 4:
+        # Test all proposed fixes together on the local inputs. Only show
+        # suggestions. Original observations remain blocked until accepted.
+        candidate = [repairs.get(i, item) for i, item in enumerate(readings)]
+        try:
+            trial = propose(metadata, tables, candidate, reference=reference, suggest=False)
+        except (ProviderError, WorkflowError):
+            trial = {}
+        if (trial.get("workflow") and all(o["proposed_operation"] or o["observed_action"]
+                in {"Building PivotTable", "Partial view confirmed by adjacent frames"}
+                for o in trial["observations"]) and trial.get("reference_check", {}).get("matched", True)):
+            check["column_suggestions"] = {str(i): r["controls"] for i,r in repairs.items()}
     if reference and workflow and current is not None:
         check["reference_check"] = _reference_check(current, reference)
     return {

@@ -17,3 +17,7 @@ Choosing **Read frames locally** processes sampled stills on the local server us
 The separate [pilot entry point](docs/PRIVATE_BETA.md) requires client certificates and isolates workspace files. Its retention worker is opt-in and covers runs and recordings only. Protect the host disk and backups separately. A local [inbox](docs/INBOX.md) is a separate directory on disk. Removing a schedule does not remove its exports. Only write approved data there.
 
 The optional [Google import](docs/GOOGLE_SYNC.md) and [sandbox billing](docs/PILOT.md) commands use dedicated environment variables and fixed HTTPS destinations. Run them separately from the app and keep secrets out of browser storage, screenshots and command history. No billing or Google credentials are required for local analysis.
+
+## Optional browser correction memory
+
+Saving a correction stores the original and edited reading, including visible values or VBA, input roles and column names and types in local storage for this origin. Anyone with access to the same browser profile may read it. Avoid saving sensitive text on a shared device. Clearing a recording or the server database leaves these pairs intact. Use **Clear saved corrections** in the recording panel or clear site data. No video frames or table rows are stored by this feature. Acceptance sends the revised reading to the local proposal endpoint for validation.

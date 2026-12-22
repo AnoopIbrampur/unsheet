@@ -45,6 +45,8 @@ Watch the [44-second captioned walkthrough](docs/media/unsheet-tour.mp4) or open
 
 ## Try local video analysis without an API key
 
+Unsheet can suggest a misread column after checking the proposed change on your inputs. Save reviewed corrections in this browser to get suggestions on later recordings. See [correction memory](docs/LOCAL_VISION.md) and [results from 150 simulated workflows](benchmarks/README.md).
+
 Try **[New workflow](http://127.0.0.1:8765/app#new) → Try a scrolling macro → Read frames locally** on a Mac with developer tools. The [eight-second simulation](docs/media/stock-recording.mp4) shows a VBA procedure across three views. Check that the draft calculates inventory shortages and keeps the three positive results. See the [recording guide](docs/LOCAL_VISION.md) for supported loops and recovery limits.
 
 On a Mac with developer tools, choose **[New workflow](http://127.0.0.1:8765/app#new) → Try pricing tiers → Read frames locally**. The [11-second recording](docs/media/tiers-recording.mp4) combines a Microsoft Excel capture of synthetic invoices with simulated VBA and pivot screens. Verify the four suggested steps. The Low tier should show 75% for January and 25% for February, stored as 0.75 and 0.25.

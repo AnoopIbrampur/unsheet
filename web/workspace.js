@@ -1,3 +1,4 @@
+import {correctionPanel,correction,schemaOf,remember,forget} from './corrections.js';
 import {hasSavedVersion, scheduleForm, scheduleList} from './schedules.js';
 import {editStep, readStep, summarizeStep} from './step-editor.js';
 import {mergeReading, readingEditor, mergeInterval, scanOptions} from './evidence.js';
@@ -223,6 +224,7 @@ export function workspace(root) {
     const primary=roles.includes(state.scan.primary)?state.scan.primary:roles.includes('input')?'input':roles[0];
     return `<details class="expected-panel" id="recording-panel" ${recording?'open':''}>
       <summary>Reference screen recording</summary>
+      ${!review?correctionPanel(null,button):''}
       ${recording ? `<div class="recording"><div class="source-head"><b>${esc(recording.name)}</b>
         ${button('delete-recording','Remove','close','plain')}</div>
         ${recording.name==='excel-recording.mp4'?'<p>Sample Excel windows show four formula selections and a sort dialog. Check that you want the proposed sort before running.</p>':''}
@@ -244,6 +246,7 @@ export function workspace(root) {
           ${review.observations?.length?`<div class="record-list static">${review.observations.map(item=>`<div>
             ${button('seek-recording',`${Number(item.timestamp_start).toFixed(1)}s`, 'clock','light',`data-time="${Number(item.timestamp_start)}"`)}
             <span><b>${esc(item.observed_action)}</b><small>${item.translated_operations?esc(item.translated_operations.map(label).join(' → '))+' · ':''}${item.translated_operations?'<span style="display:block;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(item.evidence)+'</span>':esc(item.evidence)}${item.repeated_formula?' · Already counted':Number.isInteger(item.rows_after)?' · '+Number(item.rows_before).toLocaleString()+' → '+item.rows_after.toLocaleString()+' rows':''}${item.requires_confirmation?' · Confirmation required':''}</small></span></div>`).join('')}</div>`:''}
+          ${correctionPanel(review,button)}
           ${readingEditor(review,button)}
           ${review.workflow&&!review.dirty?button('recording-workflow','Review suggested workflow','workflow','light'):''}`:''}
         </div>` : `<label class="field recording">Upload MP4, MOV, or WebM<input id="recording-file" type="file" accept=".mp4,.mov,.webm"></label>`}
@@ -571,7 +574,16 @@ export function workspace(root) {
         showPanel('recording-panel');
       },'Loading example…');
     }
-    if (['read-point','local-review','rebuild-readings'].includes(name)) {
+    if (name==='save-corrections' || name==='forget-corrections') {
+      if(name==='forget-corrections' && !confirm('Clear all saved frame corrections on this browser?'))return;
+      return job(async()=>{
+        if(name==='save-corrections')remember(state.recordingReview);
+        else forget();
+        state.message=name==='save-corrections'?'Saved on this browser. Future matches need your confirmation.':'Saved corrections cleared.';
+        showPanel('recording-panel');
+      });
+    }
+    if (['read-point','local-review','rebuild-readings','accept-correction'].includes(name)) {
       const video=document.getElementById('reference-video');
       const point=name==='read-point'?video.currentTime:null;
       const previous=state.recordingReview?.readings?.filter(item=>!item.skip) || [];
@@ -584,7 +596,16 @@ export function workspace(root) {
             keys:state.comparisonKeys.split(',').map(key=>key.trim()).filter(Boolean)},
         });
         let review;
-        if (name==='rebuild-readings') {
+        const priorReview=state.recordingReview;
+        const schema=schemaOf(state.sources,state.scan.primary);
+        const rebuild=name==='rebuild-readings'||name==='accept-correction';
+        if (rebuild) {
+          if(name==='accept-correction'){
+            if(priorReview.dirty || schema!==priorReview.schema)throw new Error('Rebuild after changing inputs.');
+            const hint=correction(priorReview,n);
+            if(!hint)throw new Error('This suggestion is no longer available.');
+            previous[n]={...previous[n],...hint.after};
+          }
           if (!previous.length) throw new Error('Keep at least one frame.');
           review=await request('/propose',{readings:previous});
         } else {
@@ -647,11 +668,14 @@ export function workspace(root) {
           }
           review.message+=' Scan time including video sampling '+((performance.now()-started)/1000).toFixed(1)+' s.';
         }
+        review.schema=schema;
+        review.original=rebuild && priorReview?.schema===schema?priorReview.original:
+          rebuild?[]:structuredClone(review.readings||[]);
         state.recordingReview=review;
         state.message=review.partial?'Partial review ready.':'Local review complete.';
         showPanel('recording-panel');
         if (point!==null) requestAnimationFrame(()=>{const v=document.getElementById('reference-video');if(v)v.currentTime=point;});
-      },name==='rebuild-readings'?'Rebuilding suggestion…':'Reading frames on this Mac…');
+      },['rebuild-readings','accept-correction'].includes(name)?'Rebuilding suggestion…':'Reading frames on this Mac…');
     }
     if (name==='analyze-recording') return job(async()=>{
       const inputs=requireFiles();
@@ -863,6 +887,7 @@ export function workspace(root) {
       else review.readings[input.dataset.reading][input.dataset.key]=input.value;
       clearReferenceCheck();
       review.dirty=true;
+      root.querySelectorAll('[data-action="accept-correction"],[data-action="save-corrections"]').forEach(b=>b.remove());
       root.querySelector('[data-action="recording-workflow"]')?.remove();
     }
     if (input.id==='recording-consent') state.recordingConsent=input.checked;

@@ -11,7 +11,7 @@ from . import lookups, pivot_evidence, macro_evidence
 
 ACTIONS = re.compile(
     r"^(?:remove duplicates?|remove duplicate .+|drop duplicates?|filter(?: rows)?|sort(?: range| rows)?|"
-    r"calculated column|calculate .+|new column|rename column|group by|exclude cancelled orders|"
+    r"calculated column|calculate .+|new column|rename column|fill missing|fill blanks|group by|exclude cancelled orders|"
     r"(?:total|sum|count|average) .+ by .+|(?:trim|fill missing|select|rename|sort by|drop missing) .+)$", re.I)
 FIELDS = {"action", "column", "field", "order", "operator", "condition", "value", "direction",
           "group by", "function", "new column", "new name", "formula", "alias", "expression",
@@ -252,8 +252,13 @@ def extract(lines, columns, *, retry_macro=None):
     # Screen tutorials and labeled controls. Ignore ordinary toolbar captions
     # surrounded by other controls, and headings below the spreadsheet header.
     for title in lines:
-        if (not ACTIONS.fullmatch(title["text"]) or title["confidence"] < .55
-                or len(_row(lines, title)) != 1):
+        if not ACTIONS.fullmatch(title["text"]) or title["confidence"] < .55:
+            continue
+        # A docked inspector can share a baseline with unrelated grid cells.
+        # Require a clear gutter, a prominent heading and aligned labels.
+        neighbors = [r for r in _row(lines, title) if r is not title]
+        if neighbors and (title["x"] < .45 or title["h"] < .028
+                          or any(r["x"] + r["w"] > title["x"] - .12 for r in neighbors)):
             continue
         below = [r for r in lines if r["y"] > title["y"] + title["h"]*.7
                  and abs(r["x"]-title["x"]) < .085 and r["confidence"] >= .55]
@@ -262,6 +267,10 @@ def extract(lines, columns, *, retry_macro=None):
             label, sep, value = item["text"].partition(":")
             if sep and _slug(label) in FIELDS and value.strip():
                 fields.append(item["text"])
+        if neighbors:
+            if (not fields or len(below) != len(fields)
+                    or any(abs(r["x"]-title["x"]) > .025 or r["y"]-title["y"] > .45 for r in below)):
+                continue
         if fields:
             return _reading(title["text"], "", "\n".join(fields))
         if title["y"] < .32 and title["h"] >= .045 and below:

@@ -1,5 +1,18 @@
 # Local recording review
 
+## Review a likely misread column
+
+A misspelled field selector can trigger a suggestion when exactly one input column is one character away, including a transposition. Unsheet tests the candidate by rebuilding the steps on the current tables. A conflicting reference suppresses the suggestion. **Apply and rebuild** accepts the visible change. This rule leaves formulas, values, code and output names alone.
+
+## Remember a correction
+
+1. Open **Correct frame readings**, edit a transcription and choose **Rebuild suggestion**. Check the operations and compare against an independent reference.
+2. Expand **Remember these corrections** to inspect the changes. Choose **Save corrections on this browser** only if the text is appropriate to keep. A failed reference check or an incomplete scan prevents saving.
+3. On a later scan, the same frame text, input roles, primary input and ordered column names and types can trigger a saved suggestion. Preview the difference and choose **Apply and rebuild** if it still applies. Each reuse needs confirmation.
+4. **Clear saved corrections** removes the browser's saved pairs. They persist across reloads and video deletion. Up to 50 pairs are kept for this browser profile and origin. The model weights are unchanged.
+
+See the [recording benchmark](../benchmarks/README.md) for measured results and limitations.
+
 ## Recover a scrolling macro
 
 Choose **[New workflow](http://127.0.0.1:8765/app#new) → Try a scrolling macro → Read frames locally**. The [simulated editor](media/stock-recording.mp4) shows an inventory procedure across three overlapping views. Apple Vision reads the code on the Mac. Unsheet translates supported statements into ordinary workflow steps without running VBA.
