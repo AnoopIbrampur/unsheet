@@ -17,6 +17,13 @@ const {chromium} = require('playwright');
   const probes = [still,still,smallChange,smallChange,still,still].map((pixels,time)=>({pixels,time}));
   assert.equal(selectFrameTimes(probes).length,1);
   assert.deepEqual(selectFrameTimes(probes,{fast:true,width}),[0,2,4]);
+  const paneProbes = count=>{
+    const pixels=still.slice();
+    for(let i=0;i<count;i++) pixels[4*((225+(i>>4))*width+416+(i%16))]=220;
+    return [still,pixels,still].map((pixels,time)=>({time,pixels}));
+  };
+  assert.equal(selectFrameTimes(paneProbes(40),{fast:true,width}).length,1);
+  assert.deepEqual(selectFrameTimes(paneProbes(80),{fast:true,width}),[0,1,2]);
   const noisy = Array.from({length:192},(_,time)=>({time,pixels:time%2 ? smallChange : still}));
   const times=selectFrameTimes(noisy,{fast:true,width});
   assert.equal(times.length,24);

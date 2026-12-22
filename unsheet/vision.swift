@@ -48,6 +48,18 @@ func recognize(_ data: Data, enlarge: Bool) throws -> [Line] {
         request.regionOfInterest = CGRect(x: 0, y: 0.5, width: 1, height: 0.5)
         try handler.perform([request])
     }
+    // Re-read the start of long recorded macro statements at a different
+    // scale when punctuation in a range was damaged. Retain both readings.
+    let rangeCheck = VNRecognizeTextRequest()
+    if request.results?.contains(where: {
+        guard let text = $0.topCandidates(1).first?.string else { return false }
+        return text.hasPrefix("Range(") && text.contains("CurrentRegion") && !text.hasPrefix("Range(\"")
+    }) == true {
+        rangeCheck.recognitionLevel = .accurate
+        rangeCheck.usesLanguageCorrection = false
+        rangeCheck.regionOfInterest = CGRect(x: 0, y: 0.4, width: 0.5, height: 0.6)
+        try? handler.perform([rangeCheck])
+    }
     // A second recognizer can disambiguate digits resembling Cyrillic characters.
     let alternate = VNRecognizeTextRequest()
     if request.results?.contains(where: {
@@ -62,7 +74,11 @@ func recognize(_ data: Data, enlarge: Bool) throws -> [Line] {
     return (request.results ?? []).prefix(650).compactMap { result in
         guard let candidate = result.topCandidates(1).first else { return nil }
         let b = result.boundingBox
-        let second = alternate.results?.filter {
+        let rangeLine = rangeCheck.results?.first {
+            abs((1-$0.boundingBox.midY)*0.6 - (1-b.midY)*fraction) < b.height*fraction*0.55
+                && abs($0.boundingBox.minX*0.5 - b.minX) < 0.03
+        }?.topCandidates(1).first?.string
+        let second = rangeLine ?? alternate.results?.filter {
             abs($0.boundingBox.midY - b.midY) < b.height * 0.6 && b.intersects($0.boundingBox)
         }.compactMap { $0.topCandidates(1).first?.string }.max { $0.count < $1.count }
         return Line(text: String(candidate.string.prefix(500)), x: b.minX, y: (1-b.maxY)*fraction,

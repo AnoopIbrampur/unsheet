@@ -19,12 +19,12 @@ function visualDistance(left, right) {
 }
 
 // A short edit in Excel's formula bar can affect less than 0.1% of the screen.
-// Count high-contrast changes in small tiles near the top as well as globally.
+// Count high-contrast changes in small tiles along the formula bar and right-hand field pane.
 function spreadsheetDistance(left, right, width) {
   const tilesAcross = Math.ceil(width/32);
   const band = Math.ceil(left.length/4 * 0.42 / width);
-  const tiles = new Uint16Array(tilesAcross * Math.ceil(band/16));
-  let peak = 0, changed = 0;
+  const tiles = new Uint16Array(tilesAcross * Math.ceil(left.length/(4*width*16)));
+  let topPeak = 0, sidePeak = 0, changed = 0;
   for (let row = 0; row < left.length/(4*width); row++) {
     for (let col = 0; col < width; col++) {
       const i = (row*width + col)*4;
@@ -32,13 +32,18 @@ function spreadsheetDistance(left, right, width) {
         Math.abs(left[i+2]-right[i+2]));
       if (delta < 30) continue;
       changed++;
-      if (row < band && delta >= 48) {
+      if ((row < band || col >= width*0.6) && delta >= 48) {
         const tile = (row>>4)*tilesAcross + (col>>5);
-        peak = Math.max(peak, ++tiles[tile]);
+        const count = ++tiles[tile];
+        if (row < band) topPeak = Math.max(topPeak,count);
+        else sidePeak = Math.max(sidePeak,count);
       }
     }
   }
   const ratio = changed/(left.length/4);
+  // A cursor or progress marker can affect a single tile. Require more
+  // changed pixels in the lower pane than for a one-character formula edit.
+  const peak = Math.max(topPeak, sidePeak >= 64 ? sidePeak : 0);
   if (ratio < SIGNIFICANT_CHANGE && peak < 16) return 0;
   // Cap the influence of a full-screen scroll so brief dialog edits can compete.
   return Math.min(0.1, ratio) + (peak >= 16 ? 0.05 : 0);

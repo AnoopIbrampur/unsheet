@@ -6,7 +6,8 @@ contents never become instructions. Ambiguities stay visible for human review.
 
 import re
 
-from .providers import _slug
+from .providers import ProviderError, _slug
+from . import lookups, pivot_evidence, macro_evidence
 
 ACTIONS = re.compile(
     r"^(?:remove duplicates?|remove duplicate .+|drop duplicates?|filter(?: rows)?|sort(?: range| rows)?|"
@@ -102,7 +103,16 @@ def _formula(lines, columns):
             if position < len(columns):
                 name = columns[position]
             outside = re.sub(r'"[^"]*"|\[[^\]]*\]', '', expr)
-            if any(n != address[2] for n in re.findall(r"(?<!\w)[A-Za-z]{1,3}(\d+)\b", outside)):
+            # Only the lookup key is row-relative. The other references
+            # describe a table, often on another sheet and spanning many rows.
+            if re.search(r"\b(?:XLOOKUP|VLOOKUP|INDEX)\s*\(", outside, re.I):
+                try:
+                    key_row = lookups.lookup_key_row(expr)
+                except ProviderError:
+                    key_row = None  # The translator will report the unsupported syntax.
+                if key_row and key_row != address[2]:
+                    return uncertain
+            elif any(n != address[2] for n in re.findall(r"(?<!\w)[A-Za-z]{1,3}(\d+)\b", outside)):
                 return uncertain
             detail = f"Excel {address[0]} · Check that this applies to all rows."
             if original != expr:
@@ -217,12 +227,19 @@ def extract(lines, columns):
                    key=lambda r: (r["y"],r["x"]))
     if not lines:
         return _reading()
-    dialog = _filter_dialog(lines, columns) or _sort_dialog(lines, columns)
+    dialog = (macro_evidence.extract(lines, columns) or pivot_evidence.extract(lines, columns)
+              or _filter_dialog(lines, columns) or _sort_dialog(lines, columns))
     if dialog:
         return dialog
     formula = _formula(lines, columns)
     if formula:
         return formula
+    # Preserve partial lookup evidence when the name box is outside a crop.
+    for line in lines:
+        if line["y"] < .4 and re.search(r"=\s*(?:_xlfn\.)?(?:XLOOKUP|VLOOKUP|INDEX)\s*\(", line["text"], re.I):
+            if any(_slug(field["text"]) == "fx" for field in _row(lines, line)):
+                return _reading("Check formula bar", "Show the cell address, worksheet headers and full lookup.",
+                                "Formula: =" + line["text"].partition("=")[2])
     # Limit caption matching to the area above a recognized table. A cell
     # containing "Filter" and notes below it are data, even on sparse rows.
     if len(columns) >= 2:
