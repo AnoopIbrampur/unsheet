@@ -154,3 +154,7 @@ The optional SDK contract tests run when `requirements-openai.txt` is installed 
 The default server is a single-user local MVP. Keep the server on your machine. See [security](SECURITY.md) for limits, data handling, and reporting, and [known limitations](docs/KNOWN_LIMITATIONS.md) for feature boundaries.
 
 The next product milestone is repeatable recording-to-workflow evaluation across spreadsheet tools and real-world task variations, followed by a supervised two-export customer pilot. See [handoff](docs/HANDOFF.md) for the demo and recommended sprint.
+
+## License
+
+[MIT](LICENSE) © 2026 Anoop Ibrampur
