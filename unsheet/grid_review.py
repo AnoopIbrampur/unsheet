@@ -54,9 +54,17 @@ def grid(boxes, cols, *, control=False):
         # A filter dropdown can read as a second single glyph at the right edge.
         labels = {b['text'] for b in head if len(cols)<=at(b)<len(cols)+1
                   and b['confidence']>.55 and len(b['text'])>1
-                  and not (at(b)%1>.78 and re.fullmatch(r'[][|0-9?]{2,3}',b['text']))}
+                  and not (at(b)%1>.78 and re.fullmatch(r'(?=.*[0-9])[][.|0-9?T]{2,4}',b['text']))}
         hits = sum(any(compact(b['text']).casefold()==compact(c).casefold()
                        and j <= at(b) < j+1 for b in head) for j,c in enumerate(cols))
+        if hits>=2 and hits < len(cols)*.6:
+            # An isolated vertical stroke before a heading can be a cell border.
+            for j,c in enumerate(cols):
+                target=compact(c).casefold()
+                values={compact(b['text']).casefold() for b in head if j<=at(b)<j+1}
+                if len(target)>=4 and target not in values and any(
+                        v[1:]==target and v[0] in 'il|' for v in values):
+                    hits+=1
         if hits < max(2,len(cols)*.6):
             continue
         extra = next(iter(labels)) if len(labels)==1 else ''
@@ -241,7 +249,73 @@ def pivot(table, boxes):
                 return [step],label+' · field pane and visible aggregates'
 
 
-_LOOKALIKE = str.maketrans({'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8'})
+_LOOKALIKE = str.maketrans({'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8','Z':'2'})
+
+
+def _letter_variant(raw, value):
+    """Allow case drift, doubled leading glyphs and lost strokes in text."""
+    if len(value)<4 or len(raw)<2 or not value.isascii() or not raw.isascii():
+        return False
+    a,b=raw.casefold(),value.casefold()
+    if not any(c.isalpha() for c in b):
+        return False
+    if a==b or (a[0]==b[0] and a[1:]==b and b[0].isalpha()):
+        return True
+    if not a.isalpha() or not b.isalpha():
+        return False
+    a,b=(s.replace('i','l') for s in (a,b))
+    if b.endswith('lll') and a==b[:-2]:
+        return True
+    if (len(a)==len(b) and len(b)>=5 and sum(c!=d for c,d in zip(a,b))==1
+            and all(c==d or {c,d}=={'l','t'} for c,d in zip(a,b))):
+        return True
+    # Three vertical strokes can be compressed into a pair of glyphs.
+    if len(a)>=3 and a[-2:] in ('rl','rt') and b.endswith('lll') and a[:-2]==b[:-3]:
+        return True
+    return a==b or (len(b)==len(a)+1 and any(b[:i]+b[i+1:]==a for i in range(len(b))))
+
+
+def _supported_text(source, domains, tokens):
+    """Use independent cell matches on the same input row, never target outputs."""
+    fresh=list(tokens)
+    if len(tokens)<2 or len(source[0])<3:
+        return fresh
+    first=compact(tokens[0])
+    if (first not in domains[0] and any(c.isdigit() for c in first)
+            and len({v for v in domains[0] if _letter_variant(first,v)})==1):
+        options={compact(row[0]) for row in source
+                 if _letter_variant(first,compact(row[0])) and compact(row[1])
+                 and compact(tokens[1])==compact(row[1])}
+        if len(options)==1:
+            fresh[0]=options.pop()
+    for k in range(1,len(tokens)):
+        raw=compact(tokens[k])
+        if not raw or not raw[-1].isalpha():
+            continue
+        before=joined(fresh[:k])
+        options=set()
+        for row in source:
+            if compact(row[0])!=compact(fresh[0]):
+                continue
+            for j in range(2,len(row)):
+                prefix=joined(row[:j])
+                if j==len(row)-1 and k>=2 and k<=j and len(raw)>=3 and any(v is None for v in row[:k]):
+                    # A filled blank is not an ID. Require both the original key
+                    # and another unchanged field, with no other mismatches.
+                    if (all(compact(r)==compact(v) or (r is None and compact(v)=="0") for r,v in zip(row[:k],fresh[:k]))
+                        and sum(v is not None for v in row[:j])>=2):
+                        prefix=before+joined(row[k:j])
+                if not prefix.startswith(before) or not compact(row[j-1]):
+                    continue
+                lead=prefix[len(before):]
+                if not raw.startswith(lead) or raw[len(lead):] in domains[j]:
+                    continue
+                value=compact(row[j])
+                if _letter_variant(raw[len(lead):],value):
+                    options.add((j,lead+value))
+        if len(options)==1:
+            fresh[k]=options.pop()[1]
+    return fresh
 
 
 def repair(table, parsed):
@@ -254,6 +328,7 @@ def repair(table, parsed):
     domains=[{compact(r[j]) for r in source} for j in range(len(cols))]
     fixed=[]
     for tokens in rows:
+        tokens=_supported_text(source,domains,tokens)
         fresh=list(tokens)
         for k,text in enumerate(tokens):
             raw=compact(text)

@@ -109,3 +109,22 @@ class GridReview(unittest.TestCase):
         t=dict(columns=['ID','Cost'],rows=[['Elm6',4],['Other',9]])
         parsed=('',[['ElIm6','4'],['ElIm6','9']])
         self.assertEqual(g.repair(t,parsed)[1],[['Elm6','4'],['ElIm6','9']])
+
+    def test_case_repair_needs_unique_key_and_support(self):
+        t=dict(columns=['ID','Units','Location'], rows=[['AB132',4,'Ridge'],['YZ333',8,'Plain']])
+        def repaired(*tokens):
+            return g.repair(t,('',[list(tokens)]))[1][0]
+        self.assertEqual(repaired('ab132','4','Ridge')[0],'AB132')
+        self.assertEqual(repaired('aAB132','4','Ridge')[0],'AB132')
+        self.assertEqual(repaired('ab132','8','Ridge')[0],'ab132')
+        self.assertEqual(repaired('AB132','4Rige'),['AB132','4Ridge'])
+        self.assertEqual(repaired('AB132','4','Plain')[-1],'Plain')
+        t['rows'].append(['Ab132',4,'Ridged'])
+        self.assertEqual(repaired('ab132','4','Ridge')[0],'ab132')
+        self.assertEqual(repaired('Ab132','4','Ridged')[0],'Ab132')
+
+    def test_keep_numeric_conflict_and_unrelated_text(self):
+        t=dict(columns=['ID','Units','Location'],rows=[['SKU9',23,'North'],['SKU8',24,'South']])
+        seen=[['SKU9','22','North'],['SKU8','24','Mouth']]
+        self.assertEqual(g.repair(t,('',seen))[1],seen)
+        self.assertFalse(g.matches(t['rows'],seen))
