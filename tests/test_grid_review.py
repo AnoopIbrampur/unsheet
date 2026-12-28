@@ -62,3 +62,25 @@ class GridReview(unittest.TestCase):
         self.assertTrue(g.verified(t,[a,b,b],steps))
         for seq in ([a,b,a],[a,b,[]],[a,a,b],[b,b,b],[a,b]):
             self.assertFalse(g.verified(t,seq,steps))
+
+    @staticmethod
+    def scene(rows):
+        return [dict(x=.05+i*.1,y=.2+j*.04,h=.02,w=.04,text=str(v),confidence=.95)
+                for j,row in enumerate([['A','B','C'],*rows]) for i,v in enumerate(row)]
+
+    def test_follow_calculation_with_sort(self):
+        table={'columns':['Units','Cost'],'rows':[[2,4],[5,6],[3,5]]}
+        a=self.scene([table['columns'],*table['rows']])
+        b=self.scene([['Units','Cost','Total'],[2,4,8],[5,6,30],[3,5,15]])
+        c=self.scene([['Units','Cost','Total'],[5,6,30],[3,5,15],[2,4,8]])
+        prefix=[dict(operation='calculate',column='Total',expression='col("Units") * col("Cost")')]
+        options=g.alternatives(table,[a,b,c,c],prefix)
+        self.assertTrue(options)
+        self.assertTrue(all(s[0]==prefix[0] and s[1]['operation']=='sort' for s,_ in options))
+        self.assertFalse(g.verified(table,[a,b,c,c],prefix))
+
+    def test_do_not_choose_first_filter(self):
+        t=dict(columns=['Team','Score'],rows=[['East',2],['West',8],['East',3],['North',10]])
+        a=self.scene([t['columns'],*t['rows']])
+        b=self.scene([t['columns'],t['rows'][0],t['rows'][2]])
+        self.assertEqual({s[0]['column'] for s,_ in g.alternatives(t,[a,b,b])},{'Team','Score'})

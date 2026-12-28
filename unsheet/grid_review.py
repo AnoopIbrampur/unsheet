@@ -336,3 +336,81 @@ def infer(table, frames):
         output=simulate(table,steps)
         if output and matches(output['rows'],seen):
             return steps,detail+' · '+str(len(seen))+' visible rows matched'
+
+
+def alternatives(table, frames, prefix=None):
+    """Rank complete explanations by observed intermediate states, then length.
+
+    A verified explicit prefix constrains the search. Never resolve a remaining
+    tie by the order of columns or by the order of candidate generation.
+    """
+    if not (3 <= len(frames) <= 24 and 2 <= len(table['rows']) <= 60
+            and 2 <= len(table['columns']) <= 12):
+        return []
+    parsed = states(table, frames)
+    final = consensus(parsed[-3:])
+    if not final:
+        return []
+    starts = [i for i,g in enumerate(parsed[:-1]) if g and not g[0] and matches(table['rows'],g[1])]
+    if not starts:
+        return []
+    start = starts[0]
+    middle = [g for g in parsed[start+1:-1] if g]
+    name, seen = final
+    if len(seen)<2 or len(seen)>len(table['rows']) or matches(table['rows'],seen):
+        return []
+    columns = table['columns'] + ([name] if name else [])
+    def observed(out, state):
+        return (out and out['columns']==table['columns']+([state[0]] if state[0] else [])
+                and matches(out['rows'],state[1]))
+
+    # Include the original single-step and two-level explanations even if the
+    # intermediate display was too brief to sample.
+    def proposals():
+        if not prefix:
+            yield from candidates(table,middle,frames,name,seen)
+        else:
+            yield prefix,'Explicit controls'
+        # Search one further transition from each distinct observed worksheet.
+        visited=set()
+        for index,g in enumerate(middle):
+            key=(g[0],tuple(map(joined,g[1])))
+            if key in visited or observed(table,g) or key==(name,tuple(map(joined,seen))):
+                continue
+            visited.add(key)
+            if len(visited)>12 or len(g[1])<2 or len(g[1])>len(table['rows']):
+                continue
+            bases=[(prefix,'Explicit controls')] if prefix else candidates(table,[],frames,g[0],g[1])
+            for first,reason in bases:
+                if len(first)>1 and not prefix:
+                    continue
+                mid=simulate(table,first)
+                if not observed(mid,g) or len(seen)>len(mid['rows']):
+                    continue
+                if name and name not in mid['columns']:
+                    continue
+                for nxt,_ in candidates(mid,[],[], '',seen):
+                    if len(nxt)!=1:
+                        continue
+                    yield first+nxt,reason+' · intermediate grid confirmed'
+
+    best=None
+    choices=[]
+    for steps,reason in proposals():
+        if any(s==steps for s,_ in choices):
+            continue
+        output=simulate(table,steps)
+        if not output or output['columns']!=columns or not matches(output['rows'],seen):
+            continue
+        supported=0
+        if len(steps)>1:
+            mid=simulate(table,steps[:-1])
+            if mid and mid!=table and mid!=output and any(observed(mid,g) for g in middle):
+                supported=1
+        rank=(supported,-len(steps))
+        if best is None or rank>best:
+            choices=[]
+            best=rank
+        if rank==best:
+            choices.append((steps,reason+' · '+str(len(seen))+' final rows verified'))
+    return choices
