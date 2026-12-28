@@ -1,0 +1,101 @@
+ID,Task,Zoom,Blind result,Development result,Blind workflow,Development workflow
+001,Fill,130,Final grid mismatch,Exact,False,True
+002,Deduplicate,105,Exact,Exact,True,True
+003,Category filter,95,No recognized action,Exact,False,True
+004,Arithmetic,105,No recognized action,Exact,False,True
+005,Lookup,115,Final grid mismatch,Exact,False,True
+006,Compute and sort,105,Final grid mismatch,Exact,False,True
+007,Sort,130,Final grid mismatch,Exact,False,True
+008,Compute and filter,105,No recognized action,Exact,False,True
+009,Numeric filter,105,Exact,Exact,True,True
+010,Two keys,105,Exact,Exact,True,True
+011,Compute and sort,120,Final grid mismatch,Exact,False,True
+012,Lookup,130,Exact,Exact,True,True
+013,Sort,105,Exact,Exact,True,True
+014,Sort then filter,95,Final grid mismatch,Exact,False,True
+015,Calculate then sort source,105,Final grid mismatch,Exact,False,True
+016,Numeric filter,95,Exact,Exact,True,True
+017,Two keys,105,Exact,Exact,True,True
+018,Deduplicate then sort,95,Final grid mismatch,Needs user confirmation,False,False
+019,Fill,95,Final grid mismatch,Exact,False,True
+020,Compute and filter,115,Final grid mismatch,Exact,False,True
+021,Lookup,95,Exact,Exact,True,True
+022,Category filter,105,Final grid mismatch,Exact,False,True
+023,Fill,105,Exact,Exact,True,True
+024,Numeric filter,95,Final grid mismatch,Exact,False,True
+025,Two keys,95,Final grid mismatch,Exact,False,True
+026,Arithmetic,130,Exact,Exact,True,True
+027,Compute and sort,105,Exact,Exact,True,True
+028,Deduplicate,115,Final grid mismatch,Exact,False,True
+029,Compute and filter,115,Exact,Exact,True,True
+030,Sort,115,Exact,Exact,True,True
+031,Numeric filter,115,Final grid mismatch,Exact,False,True
+032,Compute and sort,115,Exact,Exact,True,True
+033,Fill,95,Exact,Exact,True,True
+034,Compute and filter,105,Final grid mismatch,Exact,False,True
+035,Deduplicate then sort,115,No recognized action,Needs user confirmation,False,False
+036,Sort,130,Final grid mismatch,Exact,False,True
+037,Calculate then sort source,115,Exact,Exact,True,True
+038,Two keys,115,Final grid mismatch,Exact,False,True
+039,Sort then filter,115,Exact,Exact,True,True
+040,Lookup,115,Exact,Exact,True,True
+041,Lookup,130,Exact,Exact,True,True
+042,Two keys,105,Exact,Exact,True,True
+043,Arithmetic,105,Terminal verification rejected proposal,Exact,False,True
+044,Compute and sort,115,Terminal verification rejected proposal,Exact,False,True
+045,Deduplicate,120,Final grid mismatch,Exact,False,True
+046,Sort,115,Exact,Exact,True,True
+047,Category filter,115,Exact,Exact,True,True
+048,Compute and filter,120,No recognized action,Exact,False,True
+049,Fill,95,Final grid mismatch,Exact,False,True
+050,Numeric filter,95,Exact,Exact,True,True
+051,Fill,120,Exact,Exact,True,True
+052,Sort,95,Final grid mismatch,Exact,False,True
+053,Sort then filter,130,Exact,Exact,True,True
+054,Lookup,130,Exact,Exact,True,True
+055,Compute and filter,130,Final grid mismatch,Exact,False,True
+056,Numeric filter,120,Final grid mismatch,Exact,False,True
+057,Calculate then sort source,115,Exact,Exact,True,True
+058,Two keys,115,Exact,Exact,True,True
+059,Deduplicate then sort,120,Needs user confirmation,Needs user confirmation,False,False
+060,Compute and sort,115,Final grid mismatch,Exact,False,True
+061,Sort,120,Final grid mismatch,Exact,False,True
+062,Two keys,130,Final grid mismatch,Exact,False,True
+063,Fill,115,Exact,Exact,True,True
+064,Numeric filter,105,Exact,Exact,True,True
+065,Deduplicate,130,Final grid mismatch,Exact,False,True
+066,Arithmetic,105,Exact,Exact,True,True
+067,Compute and sort,120,Final grid mismatch,Exact,False,True
+068,Category filter,115,No recognized action,Exact,False,True
+069,Lookup,95,Final grid mismatch,Exact,False,True
+070,Compute and filter,105,Exact,Exact,True,True
+071,Compute and sort,120,Final grid mismatch,Exact,False,True
+072,Sort then filter,115,Exact,Exact,True,True
+073,Sort,120,Exact,Exact,True,True
+074,Numeric filter,105,Final grid mismatch,Exact,False,True
+075,Fill,105,Exact,Exact,True,True
+076,Deduplicate then sort,115,No recognized action,Exact,False,True
+077,Calculate then sort source,130,Exact,Exact,True,True
+078,Compute and filter,115,Needs user confirmation,Needs user confirmation,False,False
+079,Two keys,130,Exact,Exact,True,True
+080,Lookup,105,Exact,Exact,True,True
+081,Category filter,105,Exact,Exact,True,True
+082,Fill,105,Exact,Exact,True,True
+083,Numeric filter,130,No recognized action,Exact,False,True
+084,Deduplicate,105,Exact,Exact,True,True
+085,Sort,105,Exact,Exact,True,True
+086,Compute and filter,95,New header not mapped,Exact,False,True
+087,Lookup,115,Exact,Exact,True,True
+088,Compute and sort,95,Final grid mismatch,Exact,False,True
+089,Arithmetic,105,Exact,Exact,True,True
+090,Two keys,95,Exact,Exact,True,True
+091,Compute and filter,95,New header not mapped,Exact,False,True
+092,Numeric filter,120,Exact,Exact,True,True
+093,Compute and sort,115,Final grid mismatch,Exact,False,True
+094,Two keys,95,Final grid mismatch,Exact,False,True
+095,Deduplicate then sort,130,Exact,Exact,True,True
+096,Sort then filter,115,No recognized action,Exact,False,True
+097,Lookup,120,Final grid mismatch,Exact,False,True
+098,Calculate then sort source,95,Final grid mismatch,Exact,False,True
+099,Sort,105,Exact,Exact,True,True
+100,Fill,95,Exact,Exact,True,True

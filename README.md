@@ -1,8 +1,14 @@
 # Unsheet
 
-**Record it once. Automate it forever.**
+**Turn spreadsheet recordings into workflows you can inspect and reuse.**
 
-Unsheet turns recurring spreadsheet work into workflows you can inspect, validate, and rerun. Load a CSV or Excel workbook, describe the result, and review the proposed steps. Compare the run against a reference file, then download the result and a standalone Python script.
+[Try the browser reader](https://anoopibrampur.github.io/unsheet-demo/) · [Explore preset workflows](https://anoopibrampur.github.io/unsheet-demo/presets.html) · [Browser source](https://github.com/AnoopIbrampur/unsheet-demo) · [Evaluation](docs/recording-evaluation.md)
+
+Unsheet helps you repeat a spreadsheet task when next week's export arrives. Start with a recording and its original spreadsheet, or describe the changes in plain language. Review the steps, compare the output with a reference file and export a CSV or reusable Python script.
+
+**Try it in desktop Chrome.** Open the [live reader](https://anoopibrampur.github.io/unsheet-demo/), choose **Outstanding balances**, then click **Read recording**. Check the calculation and filter before selecting **Run workflow**. The example starts with eight clients and returns the four who still owe money.
+
+The browser demo runs PaddleOCR and Python locally in web workers. This repository contains the full local application, including saved workflows, validation and exports. The browser demo uses a pinned subset of this code.
 
 [![CI](https://github.com/AnoopIbrampur/unsheet/actions/workflows/ci.yml/badge.svg)](https://github.com/AnoopIbrampur/unsheet/actions/workflows/ci.yml)
 
