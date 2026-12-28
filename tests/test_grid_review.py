@@ -22,3 +22,21 @@ class GridReview(unittest.TestCase):
         self.assertEqual(g.infer(table,[before,after])[0][0]['operation'],'sort')
         after[-1]['text']='8'
         self.assertIsNone(g.infer(table,[before,after]))
+
+    def test_destination_and_result_required(self):
+        def sheet(extra, formula):
+            rows = [['A','B','C'],['Cost','Tax'],['8','2'],['5','1']]
+            if extra:
+                for row, value in zip(rows[1:],extra):
+                    row.append(value)
+            boxes = [dict(x=.05+i*.1,y=.2+j*.04,h=.02,w=.04,text=text,confidence=.95)
+                     for j,row in enumerate(rows) for i,text in enumerate(row)]
+            return boxes+[dict(x=.2,y=.1,h=.02,w=.1,text=formula,confidence=.95)]
+        t=dict(columns=['Cost','Tax'],rows=[[8,2],[5,1]])
+        before=sheet([], '')
+        end=sheet(['Gross','10','6'],'=A2+B2')
+        step=g.infer(t,[before,end])[0][0]
+        self.assertEqual(step['column'],'Gross')
+        self.assertEqual(step['operation'],'calculate')
+        self.assertIsNone(g.infer(t,[before,sheet(['Gross','10','7'],'=A2+B2')]))
+        self.assertIsNone(g.infer(t,[before,sheet(['Gross','10','6'],'=WEBSERVICE(A2)')]))
