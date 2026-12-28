@@ -1,0 +1,235 @@
+"""Bounded hypotheses for small, fully visible, top-left Excel grids.
+
+OCR is untrusted. Only propose declarative engine steps, never execute cell text.
+Results are for review: several operations can explain an identical output.
+"""
+import re
+from . import engine, local_vision
+
+
+def compact(v):
+    if v is None:
+        return ''
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return ''.join(str(v).split())
+
+
+def joined(row):
+    return ''.join(map(compact, row))
+
+
+def bands(boxes):
+    lines = []
+    for b in sorted(boxes, key=lambda b: b['y'] + b['h']/2):
+        y = b['y'] + b['h']/2
+        if not lines or y-lines[-1][0] > .012:
+            lines.append((y, []))
+        lines[-1][1].append(b)
+    return [(y, sorted(bs, key=lambda b: b['x'])) for y, bs in lines]
+
+
+def grid(boxes, cols):
+    lines = bands(boxes)
+    for i, (y, strip) in enumerate(lines[:-1]):
+        letters = {b['text']: b['x']+b['w']/2 for b in strip}
+        if not all(c in letters for c in 'ABC') or y > .5:
+            continue
+        pitch = (letters['C']-letters['A'])/2
+        left = letters['A']-pitch/2
+        if pitch <= .02 or abs(letters['B']-letters['A']-pitch) > pitch*.2:
+            continue
+        hy, head = lines[i+1]
+        if not .012 < hy-y < .065:
+            continue
+        def at(b):
+            return (b['x']+b['w']/2-left)/pitch
+        labels = {int(at(b)): b['text'] for b in head if at(b)>=0 and b['confidence']>.55}
+        hits = sum(any(compact(b['text']).casefold()==compact(c).casefold()
+                       and j <= at(b) < j+1 for b in head) for j,c in enumerate(cols))
+        if hits < max(2,len(cols)*.6):
+            continue
+        extra = labels.get(len(cols),'')
+        if not re.fullmatch(r'[A-Za-z_][\w .-]{1,60}',extra) or extra in cols:
+            extra = ''
+        rows = []
+        for ry, cells in lines[i+2:]:
+            if ry > .9:
+                break
+            values = [b['text'] for b in cells if at(b)>=0]
+            if not values:
+                break
+            rows.append(values)
+        return extra, rows
+
+
+def flow(cols, steps):
+    return dict(name='Review visible changes', inputs=[dict(id='input',required_columns=cols)],steps=steps)
+
+
+def simulate(table, steps):
+    try:
+        return engine.execute(flow(table['columns'], steps), {'input': table})['output']
+    except (ValueError, ArithmeticError, TypeError):
+        return None
+
+
+def matches(rows, seen):
+    # Preserve cell boundaries except where OCR merged adjacent cells.
+    if len(rows)!=len(seen) or len(rows)<2:
+        return False
+    for row, tokens in zip(rows,seen):
+        cells = [compact(v) for v in row if compact(v)]
+        if joined(cells)!=joined(tokens) or len(tokens)<2:
+            return False
+        edges = {len(joined(cells[:i])) for i in range(1,len(cells))}
+        if any(len(joined(tokens[:i])) not in edges for i in range(1,len(tokens))):
+            return False
+    return True
+
+
+def formulas(table, frames, name):
+    cols = table['columns']
+    seen = set()
+    for boxes in frames:
+        for b in boxes:
+            text = b['text']
+            if '=' not in text or len(text)>200 or b['confidence']<.6:
+                continue
+            expr = '='+text.split('=',1)[1].strip()
+            if expr in seen or not re.search(r'[A-Z]2\b',expr):
+                continue
+            seen.add(expr)
+            if len(seen)>12:
+                return
+            try:
+                steps = local_vision._actions(('Calculated column','',
+                    f'New column: {name}\nFormula: {expr}'),cols,table,{'input':table})
+            except ValueError:
+                continue
+            if len(steps)==1 and steps[0]['operation'] in ('calculate','lookup'):
+                yield steps, expr
+
+
+def filters(table, seen):
+    n = len(seen)
+    for i,c in enumerate(table['columns']):
+        vals = [r[i] for r in table['rows']]
+        for v in dict.fromkeys(vals):
+            if v is not None and vals.count(v)==n:
+                yield dict(operation='filter',column=c,operator='equals',value=v)
+        if all(type(v) in (int,float) for v in vals):
+            ordered = sorted(vals)
+            for op,v in [('greater_than_or_equal',ordered[-n]),('less_than_or_equal',ordered[n-1])]:
+                if op.startswith('greater') and v>0 and ordered[-n-1]==0:
+                    op,v='greater_than',0
+                yield dict(operation='filter',column=c,operator=op,value=v)
+
+
+def candidates(table, grids, frames, name, seen):
+    cols, rows = table['columns'],table['rows']
+    if name:
+        for steps,expr in formulas(table,frames,name):
+            yield steps, expr
+            result = simulate(table,steps)
+            if result and len(seen)<len(rows):
+                for filt in filters(result,seen):
+                    yield steps+[filt],expr
+            elif result:
+                for desc in (True,False):
+                    yield steps+[dict(operation='sort',columns=[name],descending=desc)],expr
+        return
+    if len(seen)<len(rows):
+        for i,c in enumerate(cols):
+            step = dict(operation='drop_duplicates',columns=[c])
+            smaller = simulate(table,[step])
+            if not smaller or len(smaller['rows'])==len(rows):
+                continue
+            yield [step],'First occurrence per key'
+            if len(seen)<len(smaller['rows']) and any(matches(smaller['rows'],s) for _,s in grids):
+                for filt in filters(smaller,seen):
+                    yield [step,filt],'Intermediate distinct rows and final subset'
+        for filt in filters(table,seen):
+            yield [filt],'Visible subset'
+    elif len(seen)==len(rows):
+        for i,c in enumerate(cols):
+            blanks = [k for k,r in enumerate(rows) if r[i] is None]
+            if blanks:
+                k = blanks[0]
+                line = joined(seen[k])
+                prefix,suffix = joined(rows[k][:i]),joined(rows[k][i+1:])
+                value = line[len(prefix):len(line)-len(suffix)]
+                if value and len(value)<=60:
+                    if re.fullmatch(r'-?\d+',value):
+                        value = int(value)
+                    yield [dict(operation='fill_missing',column=c,value=value)],'Previously empty cells'
+        sorts = [dict(operation='sort',columns=[c],descending=d) for c in cols for d in (False,True)]
+        for step in sorts:
+            yield [step],'Row order'
+        for primary in sorts:
+            for secondary in sorts:
+                if primary['columns']!=secondary['columns']:
+                    yield [secondary,primary],'Two-level row order'
+
+
+def pivot(table, boxes):
+    pane = [b for b in boxes if b['x']>.55]
+    labels = {b['text']:b for b in pane}
+    if not {'PivotTable Fields','Rows','Columns','Values','Filters'} <= labels.keys():
+        return
+    def below(key):
+        anchor=labels[key]
+        return [b['text'].strip(': ') for b in pane if .015<b['y']-anchor['y']<.13
+                and -.035<b['x']-anchor['x']<.065]
+    cols=table['columns']
+    if set(below('Filters')) & set(cols):
+        return
+    keys=[set(below(k)) & set(cols) for k in ('Rows','Columns')]
+    if any(len(k)!=1 for k in keys):
+        return
+    for c in cols:
+        for fn in ('sum','count'):
+            label=fn.title()+' of '+c
+            if not any(v==label or v.startswith(label+' ') for v in below('Values')):
+                continue
+            step=dict(operation='pivot',columns=list(keys[0]),names_from=next(iter(keys[1])),
+                      values_from=c,function=fn)
+            out=simulate(table,[step])
+            if not out:
+                continue
+            body=[b for b in boxes if b['x']<.55]
+            header=next((b for b in body if b['text']=='Row Labels'),None)
+            if not header or not any(b['text']==label for b in body):
+                continue
+            headings=[b['text'] for b in body if abs(b['y']-header['y'])<.012 and b['x']>header['x']]
+            if not all(str(v) in headings for v in out['columns'][1:]):
+                continue
+            observed=[r for y,r in bands(body) if y>header['y']+.02][:len(out['rows'])]
+            if len(observed)!=len(out['rows']):
+                continue
+            for row,line in zip(out['rows'],observed):
+                numbers=[v for b in line if b['x']>.09 for v in b['text'].split()]
+                if numbers!=[compact(v) for v in row[1:] if v is not None]:
+                    break
+            else:
+                return [step],label+' · field pane and visible aggregates'
+
+
+def infer(table, frames):
+    cols,rows=table['columns'],table['rows']
+    if not (2<=len(cols)<=12 and 2<=len(rows)<=60 and 2<=len(frames)<=24):
+        return
+    result=pivot(table,frames[-1])
+    if result:
+        return result
+    grids=[g for boxes in frames if (g:=grid(boxes,cols))]
+    final=grid(frames[-1],cols)
+    if not final or not any(matches(rows,s) for _,s in grids[:-1]):
+        return
+    name,seen=final
+    if not 2<=len(seen)<=len(rows) or matches(rows,seen):
+        return
+    for steps,detail in candidates(table,grids,frames,name,seen):
+        output=simulate(table,steps)
+        if output and matches(output['rows'],seen):
+            return steps,detail+' · '+str(len(seen))+' visible rows matched'
