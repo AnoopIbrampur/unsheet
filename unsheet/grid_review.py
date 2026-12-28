@@ -4,6 +4,8 @@ OCR is untrusted. Only propose declarative engine steps, never execute cell text
 Results are for review: several operations can explain an identical output.
 """
 import re
+from statistics import median
+from collections import Counter
 from . import engine, local_vision
 
 
@@ -30,14 +32,19 @@ def bands(boxes):
 
 
 def grid(boxes, cols):
+    """Reconstruct tracks from multiple column centers, tolerating missed letters."""
     lines = bands(boxes)
     for i, (y, strip) in enumerate(lines[:-1]):
         letters = {b['text']: b['x']+b['w']/2 for b in strip}
-        if not all(c in letters for c in 'ABC') or y > .5:
+        anchors = [(j,letters[c]) for j,c in enumerate("ABCDE")
+                   if c in letters]
+        if len(anchors)<3 or y>.5 or anchors[0][0]>1:
             continue
-        pitch = (letters['C']-letters['A'])/2
-        left = letters['A']-pitch/2
-        if pitch <= .02 or abs(letters['B']-letters['A']-pitch) > pitch*.2:
+        pitch = median((x2-x1)/(j-i) for (i,x1),(j,x2) in zip(anchors,anchors[1:]))
+        left = median(x-(j+.5)*pitch for j,x in anchors)
+        if pitch<=.02 or left<-.01 or left>.1:
+            continue
+        if sum(abs(x-left-(j+.5)*pitch)<.22*pitch for j,x in anchors)<3:
             continue
         hy, head = lines[i+1]
         if not .012 < hy-y < .065:
@@ -59,7 +66,13 @@ def grid(boxes, cols):
             values = [b['text'] for b in cells if at(b)>=0]
             if not values:
                 break
-            rows.append(values)
+            # A split OCR line has two groups much closer than the row pitch.
+            if rows and ry-last_y < (hy-y)*.59 and cells[0]['x']>right:
+                rows[-1].extend(values)
+            else:
+                rows.append(values)
+                last_y=ry
+            right=max(b['x']+b['w'] for b in cells)
         return extra, rows
 
 
@@ -208,11 +221,100 @@ def pivot(table, boxes):
             if len(observed)!=len(out['rows']):
                 continue
             for row,line in zip(out['rows'],observed):
+                if compact(row[0]) not in [compact(b['text']) for b in line if b['x']<.09]:
+                    break
                 numbers=[v for b in line if b['x']>.09 for v in b['text'].split()]
                 if numbers!=[compact(v) for v in row[1:] if v is not None]:
                     break
             else:
                 return [step],label+' · field pane and visible aggregates'
+
+
+_LOOKALIKE = str.maketrans({'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8'})
+
+
+def repair(table, parsed):
+    """Correct only unique same-column identifiers with independent row support."""
+    if not parsed:
+        return None
+    name, rows = parsed
+    source=table['rows']
+    cols=table['columns']
+    domains=[{compact(r[j]) for r in source} for j in range(len(cols))]
+    fixed=[]
+    for tokens in rows:
+        fresh=list(tokens)
+        for k,text in enumerate(tokens):
+            raw=compact(text)
+            if len(raw)<3 or not any(c.isalpha() for c in raw):
+                continue
+            # A cell may follow a merged token. Require a unique column and value.
+            if any(raw in d for d in domains):
+                continue
+            options=set()
+            for j,domain in enumerate(domains):
+                for v in domain:
+                    if (not any(c.isalpha() for c in v) or len(v)!=len(raw)
+                            or sum(a!=b for a,b in zip(raw,v))!=1
+                            or v.translate(_LOOKALIKE)!=raw.translate(_LOOKALIKE)):
+                        continue
+                    for ref in source:
+                        if compact(ref[j])!=v:
+                            continue
+                        before,after=joined(tokens[:k]),joined(tokens[k+1:])
+                        prefix,suffix=joined(ref[:j]),joined(ref[j+1:])
+                        if ((prefix and before==prefix) or (suffix and after.startswith(suffix))):
+                            options.add((j,v))
+            if len(options)==1:
+                fresh[k]=options.pop()[1]
+        fixed.append(fresh)
+    return name,fixed
+
+
+def states(table, frames):
+    return [repair(table,grid(f,table['columns'])) for f in frames]
+
+
+def consensus(grids):
+    """Vote across equivalent tokenizations, never override a conflicting endpoint."""
+    if not grids or not grids[-1]:
+        return None
+    name,rows=grids[-1]
+    compatible=[r for item in grids[-3:] if item for h,r in [item]
+                if h==name and len(r)==len(rows)]
+    if len(compatible)<2:
+        return None
+    agreed=[]
+    for i,row in enumerate(rows):
+        votes=Counter(joined(r[i]) for r in compatible)
+        if votes[joined(row)]<2:
+            return None
+        # Keep the final OCR boundaries. Adjacent cells may have been joined.
+        agreed.append(row)
+    return name,agreed
+
+
+def verified(table, frames, steps):
+    """Every runnable recording must have a corroborated terminal worksheet."""
+    if (not steps or len(frames)<3 or len(table['rows'])>60
+            or len(table['columns'])>12):
+        return False
+    out=simulate(table,steps)
+    if not out:
+        return False
+    if any(s['operation']=='pivot' for s in steps):
+        return len(steps)==1 and all(pivot(table,f) and pivot(table,f)[0]==steps
+                                      for f in frames[-2:])
+    parsed=states(table,frames)
+    if not any(g and matches(table['rows'],g[1]) for g in parsed[:-1]):
+        return False
+    final=consensus(parsed[-3:])
+    if not final:
+        return False
+    name,rows=final
+    if out['columns']!=table['columns']+([name] if name else []):
+        return False
+    return matches(out['rows'],rows)
 
 
 def infer(table, frames):
@@ -222,8 +324,9 @@ def infer(table, frames):
     result=pivot(table,frames[-1])
     if result:
         return result
-    grids=[g for boxes in frames if (g:=grid(boxes,cols))]
-    final=grid(frames[-1],cols)
+    parsed=states(table,frames)
+    grids=[g for g in parsed if g]
+    final=parsed[-1]
     if not final or not any(matches(rows,s) for _,s in grids[:-1]):
         return
     name,seen=final

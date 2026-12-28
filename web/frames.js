@@ -187,7 +187,13 @@ export async function sampleFrames(source, point=null, {fast=false,area="full",s
       selection.add({time, pixels: probeContext.getImageData(0, 0, thumb.width, thumb.height).data});
     }
     const frames = [];
-    const times = point !== null ? [point] : selection.choose();
+    let times = point !== null ? [point] : selection.choose();
+    if (fast && point === null && span >= 1) {
+      // Always inspect the end, even if the change detector missed the last edit.
+      const tail = [finish - Math.min(.52, span*.35), finish - Math.min(.12,span*.08)];
+      times = [start+Math.min(.2,span*.12), ...times.filter(t=>t>start+.32 && t<tail[0]-.12)
+        .slice(0,OCR_FRAMES-3), ...tail];
+    }
     let available = OCR_PAYLOAD;
     for (const time of times) {
       await seek(time);
