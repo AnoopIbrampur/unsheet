@@ -31,7 +31,7 @@ def bands(boxes):
     return [(y, sorted(bs, key=lambda b: b['x'])) for y, bs in lines]
 
 
-def grid(boxes, cols):
+def grid(boxes, cols, *, control=False):
     """Reconstruct tracks from multiple column centers, tolerating missed letters."""
     lines = bands(boxes)
     for i, (y, strip) in enumerate(lines[:-1]):
@@ -51,20 +51,30 @@ def grid(boxes, cols):
             continue
         def at(b):
             return (b['x']+b['w']/2-left)/pitch
-        labels = {int(at(b)): b['text'] for b in head if at(b)>=0 and b['confidence']>.55}
+        # A filter dropdown can read as a second single glyph at the right edge.
+        labels = {b['text'] for b in head if len(cols)<=at(b)<len(cols)+1
+                  and b['confidence']>.55 and len(b['text'])>1}
         hits = sum(any(compact(b['text']).casefold()==compact(c).casefold()
                        and j <= at(b) < j+1 for b in head) for j,c in enumerate(cols))
         if hits < max(2,len(cols)*.6):
             continue
-        extra = labels.get(len(cols),'')
+        extra = next(iter(labels)) if len(labels)==1 else ''
         if not re.fullmatch(r'[A-Za-z_][\w .-]{1,60}',extra) or extra in cols:
             extra = ''
+        if control:
+            icons = [at(b) for b in head if b.get('filterControl') is True]
+            if len(icons)==1 and icons[0]>=0 and icons[0]%1>.78:
+                return int(icons[0])
+            return None
         rows = []
         for ry, cells in lines[i+2:]:
             if ry > .9:
                 break
             values = [b['text'] for b in cells if at(b)>=0]
             if not values:
+                # A joined gutter number can land between two true rows.
+                if rows and ry-last_y < (hy-y)*.65:
+                    continue
                 break
             # A split OCR line has two groups much closer than the row pitch.
             if rows and ry-last_y < (hy-y)*.59 and cells[0]['x']>right:
@@ -254,7 +264,10 @@ def repair(table, parsed):
             options=set()
             for j,domain in enumerate(domains):
                 for v in domain:
-                    if (not any(c.isalpha() for c in v) or len(v)!=len(raw)
+                    # An extra vertical stroke often splits one lowercase l.
+                    split_stroke = (len(v)>=4 and len(raw)==len(v)+1
+                                    and re.sub(r'l[I|]', 'l', raw)==v)
+                    if not split_stroke and (not any(c.isalpha() for c in v) or len(v)!=len(raw)
                             or sum(a!=b for a,b in zip(raw,v))!=1
                             or v.translate(_LOOKALIKE)!=raw.translate(_LOOKALIKE)):
                         continue
@@ -413,4 +426,13 @@ def alternatives(table, frames, prefix=None):
             best=rank
         if rank==best:
             choices.append((steps,reason+' · '+str(len(seen))+' final rows verified'))
+    if len(choices)>1 and all(s[-1]['operation']=='filter' for s,_ in choices):
+        # The final subset alone may support filters on several columns.
+        controls=[grid(f,table['columns'],control=True) for f in frames[-2:]]
+        j=controls[0]
+        if j is not None and j==controls[1] and j<len(columns):
+            supported=[(s,r+' · active filter on '+columns[j]) for s,r in choices
+                       if s[-1]['column']==columns[j]]
+            if supported:
+                return supported
     return choices

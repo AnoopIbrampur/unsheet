@@ -84,3 +84,26 @@ class GridReview(unittest.TestCase):
         a=self.scene([t['columns'],*t['rows']])
         b=self.scene([t['columns'],t['rows'][0],t['rows'][2]])
         self.assertEqual({s[0]['column'] for s,_ in g.alternatives(t,[a,b,b])},{'Team','Score'})
+        icon=dict(text='T',x=.205,y=.24,h=.02,w=.01,confidence=.8,filterControl=True)
+        marked=b+[icon]
+        self.assertEqual(len(g.alternatives(t,[a,b,marked])),2)
+        options=g.alternatives(t,[a,marked,marked])
+        self.assertEqual([s[0]['column'] for s,_ in options],['Score'])
+
+    def test_filter_icon_and_joined_gutter(self):
+        t=dict(columns=['In','Out'],rows=[[6,5],[4,4],[2,1],[8,9]])
+        a=self.scene([t['columns'],*t['rows']])
+        c=self.scene([['In','Out','Net'],[6,5,1],[2,1,1]])
+        c.extend([dict(text='T',x=.303,y=.24,h=.02,w=.01,confidence=.92),
+                  dict(text='23',x=.001,y=.27,h=.08,w=.01,confidence=.9)])
+        steps=[dict(operation='calculate',column='Net',expression='col("In") - col("Out")'),
+               dict(operation='filter',column='Net',operator='greater_than',value=0)]
+        self.assertTrue(g.verified(t,[a,c,c],steps))
+        self.assertIn(steps,[s for s,_ in g.alternatives(t,[a,self.scene([["In","Out","Net"],[6,5,1],[4,4,0],[2,1,1],[8,9,-1]]),c,c],steps[:1])])
+        c[-2]['text']='Other'
+        self.assertFalse(g.verified(t,[a,c,c],steps))
+
+    def test_split_stroke_needs_same_row_support(self):
+        t=dict(columns=['ID','Cost'],rows=[['Elm6',4],['Other',9]])
+        parsed=('',[['ElIm6','4'],['ElIm6','9']])
+        self.assertEqual(g.repair(t,parsed)[1],[['Elm6','4'],['ElIm6','9']])
