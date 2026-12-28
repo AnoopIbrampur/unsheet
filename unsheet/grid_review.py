@@ -53,7 +53,8 @@ def grid(boxes, cols, *, control=False):
             return (b['x']+b['w']/2-left)/pitch
         # A filter dropdown can read as a second single glyph at the right edge.
         labels = {b['text'] for b in head if len(cols)<=at(b)<len(cols)+1
-                  and b['confidence']>.55 and len(b['text'])>1}
+                  and b['confidence']>.55 and len(b['text'])>1
+                  and not (at(b)%1>.78 and re.fullmatch(r'[][|0-9?]{2,3}',b['text']))}
         hits = sum(any(compact(b['text']).casefold()==compact(c).casefold()
                        and j <= at(b) < j+1 for b in head) for j,c in enumerate(cols))
         if hits < max(2,len(cols)*.6):

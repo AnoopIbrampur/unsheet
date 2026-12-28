@@ -100,6 +100,8 @@ class GridReview(unittest.TestCase):
                dict(operation='filter',column='Net',operator='greater_than',value=0)]
         self.assertTrue(g.verified(t,[a,c,c],steps))
         self.assertIn(steps,[s for s,_ in g.alternatives(t,[a,self.scene([["In","Out","Net"],[6,5,1],[4,4,0],[2,1,1],[8,9,-1]]),c,c],steps[:1])])
+        c[-2]['text']='[82'
+        self.assertTrue(g.verified(t,[a,c,c],steps))
         c[-2]['text']='Other'
         self.assertFalse(g.verified(t,[a,c,c],steps))
 
