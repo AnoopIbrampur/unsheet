@@ -24,7 +24,7 @@ No reader returned a wrong table for a recording. Every miss was a decline or a 
 
 The 96/100 result roughly holds on similar recordings. It does not carry over to more natural tasks with new subjects, where both readers returned 42 of 60. The second group changed the subjects, the task mix and the cutoffs together, so the study cannot say which of them caused the drop. The update did not improve accuracy on short recordings.
 
-Of the 17 declines on short sheets, 8 had a misread title or ID in the first or last frame. The cause of the other 9 is not established.
+Of the 17 declines on short sheets, 8 had a misread title or ID in the first or last frame. The cause of the other 9 was not established when this was first published. Tracing all 17 later found that 10 had two titles read as one and 7 had one misread character.
 
 ### Replacement spreadsheets
 
@@ -62,7 +62,7 @@ The declines above led to changes in how the reader handles titles that run toge
 | Worksheets of 60 to 800 rows | 14/24 (58%, 95% CI 39-76%) | 16/24 (67%, 95% CI 47-82%) |
 | Rules the reader does not support | 3/4 declined | 3/4 declined |
 
-On the natural tasks the new reader gained 11 recordings and lost none (exact paired test, p = 0.001). The differences on the other two groups, one and two recordings, are too small to read anything into. The public reader scored lower here than in the first study on every group, most of all on long worksheets, where it fell from 20/24 to 14/24. Results depend on the subject matter, and two sets of ten subjects do not cover it.
+On the natural tasks the new reader gained 11 recordings and lost none (exact paired test, p = 0.001). The differences on the other two groups, one and two recordings, are too small to read anything into. The public reader scored lower here than in the first study on every group, most of all on long worksheets, where it fell from 20/24 to 14/24. That drop could be chance or the new subjects. The study cannot separate them.
 
 ### A wrong rule
 
@@ -85,7 +85,7 @@ The unsupported cases are left out of this table. Counting them, each reader ret
 
 ### What still fails
 
-The new reader declined 13 supported recordings and asked for a choice between rules on 10. The planned rule was among the choices all 10 times. Of the 7 short declines, 5 had one misread letter in a category, such as Low read as LoW. Correcting only that letter in a copy produced a verified rule for all 5, one of them after a choice. The other 2 had a small number that was never read. The cause of the 6 long-sheet declines is not established.
+The new reader declined 13 supported recordings and asked for a choice between rules on 10. The planned rule was among the choices all 10 times. Of the 7 short declines, 5 had one misread letter in a category, such as Low read as LoW. Correcting only that letter in a copy produced a verified rule for all 5, one of them after a choice. The other 2 appear to have a small number missing from the frames that had to match, although other frames showed it. That comes from tracing the readings and was not tested the same way. The cause of the 6 long-sheet declines is not established.
 
 ### Conduct of the study
 
