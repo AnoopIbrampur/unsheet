@@ -55,6 +55,17 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ProviderError):
             self.scan(images[1:2], 1, prior)
 
+    def test_expand_arrow_is_not_part_of_the_formula(self):
+        columns = SOURCE + ["Total"]
+        plain = excel_evidence.extract(formula(columns, "=B2*C2"), SOURCE)
+        self.assertEqual(plain["heading"], "Calculated column")
+        for text in ("∇", "7"):
+            arrow = box(text, .985, .11, w=.009, confidence=.4)
+            self.assertEqual(excel_evidence.extract(formula(columns, "=B2*C2") + [arrow], SOURCE), plain)
+        # A character right beside the formula may belong to it, so it still counts.
+        close = excel_evidence.extract(formula(columns, "=B2*C2") + [box("7", .285, .11)], SOURCE)
+        self.assertNotEqual(close, plain)
+
     def test_filter_arrows_beside_the_headers(self):
         names = SOURCE + ["Total"]
         def arrows(image, *spots, text="4"):

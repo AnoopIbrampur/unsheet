@@ -57,6 +57,9 @@ def _formula(lines, columns):
         if not address or box["x"] > .13 or box["y"] > .49 or address[2] == "1":
             continue
         bar = [r for r in _row(lines, box) if r["x"] >= box["x"] + box["w"]]
+        # The arrow that expands the bar sits alone at its far end. It is not part of the formula.
+        if len(bar) > 1 and len(bar[-1]["text"].strip()) == 1 and bar[-1]["x"] - bar[-2]["x"] - bar[-2]["w"] > .05:
+            bar.pop()
         raw = " ".join(r["text"] for r in bar)
         if "=" not in raw or not bar:
             continue
