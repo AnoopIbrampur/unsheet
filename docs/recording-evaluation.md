@@ -163,6 +163,9 @@ These have not been measured on unseen recordings.
 
 - An ID is now matched by its digits when they were read in full, whichever letters were misread. Every other cell of the row has to agree and only one ID may fit.
 - The warning about a sort that could not be seen now names the columns that were already in order. It is repeated each time the rule runs on a new file.
+- The review now warns when the title of a new column was read differently between frames. This happened in 2 of the 232 saved recordings with a new column, including case 029.
+- An extra filter button that belongs to no column is ignored. A long worksheet can also be read when its title row was unreadable at first, or when the filter button was read as part of a new title. Read again, four recordings of the third and fourth studies that were declined now give the right table.
+- When a filter hid only rows that were never on screen, the rule is still declined, and the page asks for a recording that scrolls to them. This applies to 3 saved recordings.
 
 ### Conduct of the study
 
