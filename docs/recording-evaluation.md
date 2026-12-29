@@ -11,7 +11,7 @@ Only the first run used unfamiliar recordings. The revised reader recovered 47 c
 
 ## Unseen recordings, 28 December 2026
 
-The cases, expected answers, scoring rules and both reader versions were fixed and hashed before any recording. Excel then ran 138 new scripted tasks on the same Mac. Each reader read each recording once. A second count, made without the scoring script, gave the same totals.
+The cases, expected answers, scoring rules and both reader versions were fixed and hashed before any recording. Excel then ran 138 new scripted tasks on the same Mac. Each reader produced one result per recording. A second count of the recording tables, made without the scoring script, gave the same totals.
 
 | Recordings | Public reader 1dca057 | Updated reader 839cab1 |
 | --- | ---: | ---: |
@@ -22,24 +22,34 @@ The cases, expected answers, scoring rules and both reader versions were fixed a
 
 No reader returned a wrong table for a recording. Every miss was a decline or a request to choose between rules. On the first group every correct table also had the exact steps.
 
-The first row says the 96/100 result mostly holds for similar recordings. The second says it does not carry over to new subjects. Of the 17 declines on short sheets, 8 had a title or ID misread in the first or last frame. In the other 9 every value was readable, often joined to the neighboring cell.
+The 96/100 result roughly holds on similar recordings. It does not carry over to more natural tasks with new subjects, where both readers returned 42 of 60. The second group changed the subjects, the task mix and the cutoffs together, so the study cannot say which of them caused the drop. The update did not improve accuracy on short recordings.
+
+Of the 17 declines on short sheets, 8 had a misread title or ID in the first or last frame. The cause of the other 9 is not established.
 
 ### Replacement spreadsheets
 
-Each supported short recording was followed by two ordinary replacement sheets and one built to expose a wrong rule, 330 in all. Correct answers came from a separate implementation of the rules that had agreed with Excel on 168 of 168 earlier sheets.
+Every supported short recording was followed by two ordinary replacement sheets and one stress sheet built to expose a wrong rule. Correct answers came from a separate implementation of the rules that had agreed with Excel on 168 of 168 earlier sheets. The table counts recordings, because the sheets of one recording share one rule. "Correct" means every sheet of that kind was correct.
 
-| Replacement sheets | Public reader | Updated reader |
-| --- | ---: | ---: |
-| Correct without help | 186 | 228 |
-| Correct after the reader asked for the filter cutoff | 0 | 36 |
-| Wrong table | 52 | 0 |
-| No table (recording declined, rule not chosen or sheet refused) | 92 | 66 |
+| Sheets | Recordings | Reader | Correct alone | Correct after a cutoff answer | Any wrong table |
+| --- | --- | --- | ---: | ---: | ---: |
+| Ordinary | Benchmark-style | Public | 42/50 (71-92%) | 42/50 (71-92%) | 0/50 (0-7%) |
+| Ordinary | Benchmark-style | Updated | 40/50 (67-89%) | 46/50 (81-97%) | 0/50 (0-7%) |
+| Ordinary | Natural tasks | Public | 31/60 (39-64%) | 31/60 (39-64%) | 6/60 (5-20%) |
+| Ordinary | Natural tasks | Updated | 35/60 (46-70%) | 42/60 (57-80%) | 0/60 (0-6%) |
+| Stress | Benchmark-style | Public | 25/50 (37-63%) | 25/50 (37-63%) | 17/50 (22-48%) |
+| Stress | Benchmark-style | Updated | 38/50 (63-86%) | 46/50 (81-97%) | 0/50 (0-7%) |
+| Stress | Natural tasks | Public | 11/60 (11-30%) | 11/60 (11-30%) | 27/60 (33-58%) |
+| Stress | Natural tasks | Updated | 35/60 (46-70%) | 42/60 (57-80%) | 0/60 (0-6%) |
 
-The updated reader asks for a cutoff when a new row falls in the range the recording could not settle. The count of 36 assumes the person gives the right cutoff.
+Ranges are 95% Wilson intervals. By sheet, the public reader returned 8 wrong tables on 220 ordinary sheets and 44 on 110 stress sheets. The updated reader returned none on either. It asks for a cutoff when a new row falls in the range the recording could not settle, and the "after a cutoff answer" column assumes the person gives the right one.
+
+None wrong here does not mean none ever. In a separate simulation with perfect readings, the updated reader returned 17 wrong tables on 1,440 replacement sheets. All 17 came from removing duplicates and then sorting when the sort changed nothing on screen.
 
 ### Limits of this study
 
-One Mac, one Excel version, fictional data and scripted actions. Both readers and the tasks were built by the same project. This set is development data from now on, so later scores on it will not show unseen accuracy. [Download the per-case results](unseen-results.csv)
+One Mac, one Excel version, one window size, fictional data and scripted actions. The study says nothing about recordings made by people. Both readers and the tasks were built by the same project. Worksheets of 60 to 800 rows had no replacement sheet test.
+
+Two captures were interrupted by someone using the Mac and recorded again before any reading. Four reads needed a second start because the page had not begun reading. The public reader's run was stopped once and resumed when the charger changed, and any read in progress was restarted with no saved result. Excel's "Open recovered workbooks?" banner was visible in at least 94 of the 138 recordings. This set is development data from now on, so later scores on it will not show unseen accuracy. [Download the per-case results](unseen-results.csv)
 
 ## What changed
 
