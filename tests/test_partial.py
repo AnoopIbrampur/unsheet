@@ -54,6 +54,14 @@ class LongSheets(unittest.TestCase):
         self.assertEqual(steps, [step])
         self.assertEqual(p.evidence(self.table, [self.before, self.before, end, end], steps), dict(seen=29, unclear=0, total=200))
 
+    def test_funnel_on_another_column_rejects_the_rule(self):
+        step = dict(operation="filter", column="City", operator="equals", value="York")
+        for marks, expected in (("001", [[step]]), ("010", []), ("01", [[step]])):
+            end = self.after(step, icon=2)
+            end[0]["filters"] = marks
+            self.assertEqual([s for s, _ in self.solve(end, end)], expected)
+            self.assertEqual(bool(p.evidence(self.table, [self.before, self.before, end, end], [step])), bool(expected))
+
     def test_filter_uses_skipped_row_numbers(self):
         step = dict(operation="filter", column="City", operator="equals", value="York")
         end = self.after(step, icon=2)

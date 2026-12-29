@@ -405,13 +405,38 @@ def consensus(grids):
     return name,agreed
 
 
+def filtered_columns(columns, boxes):
+    """Columns whose filter button shows a funnel, or None when the buttons are unclear.
+
+    The reader marks each button from left to right, 1 for a funnel. A mark only
+    counts when there is one button per column."""
+    marks = [b['filters'] for b in boxes if isinstance(b.get('filters'),str)]
+    if len(marks)!=1 or len(marks[0]) not in (len(columns),len(columns)+1) or not re.fullmatch('[01]+',marks[0]):
+        return None
+    return {j for j,m in enumerate(marks[0]) if m=='1'}
+
+
+def contradicted(table, frames, steps):
+    """True when Excel shows a filter on a different column than these steps do.
+
+    Another column can keep the same rows by coincidence. A scrolled window hides
+    the buttons, so use the last frames that show them."""
+    seen = [f for f in (filtered_columns(table['columns'],b) for b in frames) if f is not None][-2:]
+    if not seen or not seen[-1] or (len(seen)==2 and seen[0] and seen[0]!=seen[1]):
+        return False
+    added = [s['column'] for s in steps if s['operation'] in ('calculate','lookup')]
+    columns = table['columns']+added
+    shown = {columns[j] if j<len(columns) else None for j in seen[-1]}
+    return shown!={s['column'] for s in steps if s['operation']=='filter'}
+
+
 def verified(table, frames, steps):
     """Every runnable recording must have a corroborated terminal worksheet."""
     if (not steps or len(frames)<3 or len(table['rows'])>60
             or len(table['columns'])>12):
         return False
     out=simulate(table,steps)
-    if not out:
+    if not out or contradicted(table,frames,steps):
         return False
     if any(s['operation']=='pivot' for s in steps):
         return len(steps)==1 and all(pivot(table,f) and pivot(table,f)[0]==steps
@@ -512,6 +537,8 @@ def alternatives(table, frames, prefix=None):
             continue
         output=simulate(table,steps)
         if not output or output['columns']!=columns or not matches(output['rows'],seen):
+            continue
+        if contradicted(table,frames,steps):
             continue
         supported=0
         if len(steps)>1:

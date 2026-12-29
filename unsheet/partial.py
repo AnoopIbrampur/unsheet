@@ -421,6 +421,8 @@ def alternatives(table, frames, prefix=None):
         # Two separate readings of the ending have to agree with the same output.
         if not found or len(found["exact"]) <= untouched or not check(previous, out, table):
             return
+        if grid_review.contradicted(table, frames, steps):
+            return
         rank = len(found["exact"]), supported, -len(steps)
         if best is None or rank > best:
             best, choices = rank, []
@@ -451,7 +453,7 @@ def alternatives(table, frames, prefix=None):
 
 def evidence(table, frames, steps):
     """Describe what the ending proves about these exact steps, or None."""
-    if not steps or not applies(table, frames):
+    if not steps or not applies(table, frames) or grid_review.contradicted(table, frames, steps):
         return None
     out = advance(state(table), steps)
     views = [view(b, table["columns"]) for b in frames]

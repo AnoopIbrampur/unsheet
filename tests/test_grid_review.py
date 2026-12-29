@@ -126,6 +126,37 @@ class GridReview(unittest.TestCase):
         options=g.alternatives(t,[a,marked,marked])
         self.assertEqual([s[0]['column'] for s,_ in options],['Score'])
 
+    def test_funnel_on_another_column_rejects_the_rule(self):
+        # Two departments were kept. By coincidence so was every fee up to 8.
+        t=dict(columns=['ID','Fee','Dept'],rows=[['P1',2,'Eye'],['P2',9,'Bone'],['P3',8,'Skin'],['P4',12,'Bone']])
+        a=self.scene([t['columns'],*t['rows']])
+        def ending(marks):
+            boxes=self.scene([t['columns'],t['rows'][0],t['rows'][2]])
+            boxes[0]['filters']=marks
+            return boxes
+        rule=[dict(operation='filter',column='Fee',operator='less_than_or_equal',value=8)]
+        found=lambda *ends:[s for s,_ in g.alternatives(t,[a,*ends])]
+        self.assertEqual(found(ending('010'),ending('010')),[rule])
+        self.assertEqual(found(ending('001'),ending('001')),[])
+        self.assertFalse(g.verified(t,[a,ending('001'),ending('001')],rule))
+        self.assertTrue(g.verified(t,[a,ending('010'),ending('010')],rule))
+        # Two funnels need two filters. Unclear buttons prove nothing.
+        self.assertEqual(found(ending('011'),ending('011')),[])
+        for marks in ('000','01','00100',''):
+            self.assertEqual(found(ending(marks),ending(marks)),[rule])
+        # The last two readings disagree, so neither is trusted.
+        self.assertEqual(found(ending('010'),ending('001')),[rule])
+
+    def test_funnel_on_a_new_column(self):
+        t=dict(columns=['In','Out','ID'],rows=[[6,5,'a']])
+        steps=[dict(operation='calculate',column='Net',expression='col("In") - col("Out")'),
+               dict(operation='filter',column='Net',operator='greater_than',value=0)]
+        mark=lambda text:[dict(text='A',filters=text)]
+        self.assertFalse(g.contradicted(t,[mark('0001')],steps))
+        self.assertTrue(g.contradicted(t,[mark('0010')],steps))
+        self.assertTrue(g.contradicted(t,[mark('001')],steps[:1]))
+        self.assertFalse(g.contradicted(t,[mark('0000'),mark('0001')],steps))
+
     def test_filter_icon_and_joined_gutter(self):
         t=dict(columns=['In','Out'],rows=[[6,5],[4,4],[2,1],[8,9]])
         a=self.scene([t['columns'],*t['rows']])
