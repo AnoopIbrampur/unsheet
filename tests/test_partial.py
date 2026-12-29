@@ -157,6 +157,13 @@ class LongSheets(unittest.TestCase):
         self.assertEqual(self.solve(end, self.before), [])
         self.assertEqual(self.solve(self.before, end), [])
 
+    def test_id_letters_read_as_digits(self):
+        row=['WO805',55,324,'Painting']
+        for raw in ('wO805','w0805','W0805','wW0805'):
+            self.assertEqual(p._row(row,[raw,'55','324 Painting']),'exact',raw)
+        self.assertNotEqual(p._row(row,['w0806','55','324 Painting']),'exact')
+        self.assertNotEqual(p._row(row,['w0805','56','324 Painting']),'exact')
+
     def test_damaged_text_is_reported_not_hidden(self):
         step = dict(operation="sort", columns=["Amount"], descending=True)
         end = self.after(step)

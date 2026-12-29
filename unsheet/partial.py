@@ -144,7 +144,7 @@ def view(boxes, columns):
         header = hits >= max(2, width * .6) or grid_review.titled(columns, [b["text"] for b in head])
         icon = any(b.get("filterControl") is True for b in head)
         labels = {b["text"] for b in head if width <= at(b) < width + 1 and b["confidence"] > .55 and len(b["text"]) > 1
-                  and not (at(b) % 1 > .78 and re.fullmatch(r"(?=.*[0-9])[][.|0-9?T]{2,4}", b["text"]))}
+                  and not grid_review.icon(b["text"], at(b))}
         if len(labels) == 1:
             label = next(iter(labels))
             if re.fullmatch(r"[A-Za-z_][\w .-]{1,60}", label) and label not in columns:
@@ -218,6 +218,8 @@ def _numbered(lines, positions):
 
 def _row(values, tokens):
     cells = [grid_review.compact(v) for v in values if grid_review.compact(v)]
+    if cells and tokens and grid_review.same_id(grid_review.compact(tokens[0]), cells[0]):
+        tokens = [cells[0], *tokens[1:]]  # Letters in an ID are read as digits. The rest of the row still has to agree.
     want, got = "".join(cells), grid_review.joined(tokens)
     if want.casefold() == got.casefold():  # OCR confuses the case of some letters. No step changes case.
         edges = {len("".join(cells[:i])) for i in range(1, len(cells))}

@@ -62,7 +62,7 @@ def grid(boxes, cols, *, control=False):
         # A filter dropdown can read as a second single glyph at the right edge.
         labels = {b['text'] for b in head if len(cols)<=at(b)<len(cols)+1
                   and b['confidence']>.55 and len(b['text'])>1
-                  and not (at(b)%1>.78 and re.fullmatch(r'(?=.*[0-9])[][.|0-9?T]{2,4}',b['text']))}
+                  and not icon(b['text'],at(b))}
         hits = sum(any(compact(b['text']).casefold()==compact(c).casefold()
                        and j <= at(b) < j+1 for b in head) for j,c in enumerate(cols))
         if hits>=2 and hits < len(cols)*.6:
@@ -260,6 +260,20 @@ def pivot(table, boxes):
 _LOOKALIKE = str.maketrans({'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8','Z':'2'})
 
 
+def same_id(raw, value):
+    """An ID read in the wrong case, with a letter taken for a similar digit, or with its first glyph doubled."""
+    if not value.isascii() or not (any(c.isalpha() for c in value) and any(c.isdigit() for c in value)):
+        return False
+    a,b=(v.upper().translate(_LOOKALIKE) for v in (raw,value))
+    return a==b or (a[:1]==b[:1] and a[1:]==b)
+
+
+def icon(text, across):
+    """A filter icon at the right edge of a heading can be read as a few stray glyphs."""
+    return across%1>.78 and len(text)<=4 and (sum(c.isalpha() for c in text)<2
+           or re.fullmatch(r'(?=.*[0-9])[][.|0-9?T]{2,4}',text) is not None)
+
+
 def _letter_variant(raw, value):
     """Allow case drift, doubled leading glyphs and lost strokes in text."""
     if len(raw)<2 or not value.isascii() or not raw.isascii():
@@ -281,6 +295,9 @@ def _letter_variant(raw, value):
     if (len(a)==len(b) and len(b)>=5 and sum(c!=d for c,d in zip(a,b))==1
             and all(c==d or {c,d} in ({'l','t'},{'m','n'},{'n','r'}) for c,d in zip(a,b))):
         return True
+    # A vertical stroke can be read twice inside a longer word.
+    if len(b)>=5 and len(a)==len(b)+1 and any(c=='l' and a[:i]+a[i+1:]==b for i,c in enumerate(a)):
+        return True
     # Three vertical strokes can be compressed into a pair of glyphs.
     if len(a)>=3 and a[-2:] in ('rl','rt') and b.endswith('lll') and a[:-2]==b[:-3]:
         return True
@@ -300,9 +317,9 @@ def _supported_text(source, domains, tokens):
         return fresh
     first=compact(tokens[0])
     if (first not in domains[0] and any(c.isdigit() for c in first)
-            and len({v for v in domains[0] if _letter_variant(first,v)})==1):
+            and len({v for v in domains[0] if _letter_variant(first,v) or same_id(first,v)})==1):
         options={compact(row[0]) for row in source
-                 if _letter_variant(first,compact(row[0])) and compact(row[1])
+                 if (_letter_variant(first,compact(row[0])) or same_id(first,compact(row[0]))) and compact(row[1])
                  and compact(tokens[1])==compact(row[1])}
         if len(options)==1:
             fresh[0]=options.pop()
@@ -360,6 +377,7 @@ def repair(table, parsed):
             raw=compact(text)
             if len(raw)<3 or not any(c.isalpha() for c in raw):
                 continue
+            alike=[v for v in domains[0] if same_id(raw,v)] if k==0 else []
             # A cell may follow a merged token. Require a unique column and value.
             if any(raw in d for d in domains):
                 continue
@@ -369,7 +387,7 @@ def repair(table, parsed):
                     # An extra vertical stroke often splits one lowercase l.
                     split_stroke = (len(v)>=4 and len(raw)==len(v)+1
                                     and re.sub(r'l[I|]', 'l', raw)==v)
-                    if not split_stroke and (not any(c.isalpha() for c in v) or len(v)!=len(raw)
+                    if not split_stroke and not (j==0 and alike==[v]) and (not any(c.isalpha() for c in v) or len(v)!=len(raw)
                             or sum(a!=b for a,b in zip(raw,v))!=1
                             or v.translate(_LOOKALIKE)!=raw.translate(_LOOKALIKE)):
                         continue

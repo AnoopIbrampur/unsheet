@@ -177,6 +177,26 @@ class GridReview(unittest.TestCase):
         parsed=('',[['ElIm6','4'],['ElIm6','9']])
         self.assertEqual(g.repair(t,parsed)[1],[['Elm6','4'],['ElIm6','9']])
 
+    def test_id_letters_read_as_digits(self):
+        t=dict(columns=['Work Order','Labor Hrs','Parts Cost','Craft'],rows=[['WO805',55,324,'Painting'],['WO237',41,433,'Field Kit'],['MI275',392,65,'Salad Bar']])
+        fix=lambda *cells:g.repair(t,('',[list(cells)]))[1][0]
+        for raw in ('wO805','w0805','W0805','wo805','wW0805'):
+            self.assertEqual(fix(raw,'55','324 Painting'),['WO805','55','324 Painting'])
+        self.assertEqual(fix('M1275','392','65','Salad Bar'),['MI275','392','65','Salad Bar'])
+        self.assertEqual(fix('w0237','41','433 Fileld Kit'),['WO237','41','433FieldKit'])
+        # The rest of the row has to agree, and a misread digit is never replaced.
+        self.assertEqual(fix('w0805','56','324 Painting'),['w0805','56','324 Painting'])
+        self.assertEqual(fix('w0806','55','324 Painting'),['w0806','55','324 Painting'])
+        # Two IDs that look the same cannot be told apart.
+        t['rows'].append(['W0805',55,324,'Painting'])
+        self.assertEqual(fix('w0805','55','324 Painting'),['w0805','55','324 Painting'])
+
+    def test_filter_icon_is_not_a_heading(self):
+        for text in ('.Y','[-T','T','1?','[.1T'):
+            self.assertTrue(g.icon(text,4.9),text)
+        for text,at in (('Tax',4.9),('Fee',4.9),('.Y',4.3),('Balance',4.9)):
+            self.assertFalse(g.icon(text,at),text)
+
     def test_misread_letter_in_a_category(self):
         t=dict(columns=['ID','Minutes','Replies','Level'],rows=[['TK1',41,8,'Low'],['TK2',30,5,'History'],['TK3',7,2,'Urgent']])
         fix=lambda *cells:g.repair(t,('',[list(cells)]))[1][0]
