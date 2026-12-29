@@ -121,6 +121,12 @@ def view(boxes, columns):
             numbers.update({s: numbers[a] + s - a for s in range(a, b)})
     if first not in numbers and known and numbers[known[0]] - (known[0] - first) == 1:
         numbers.update({s: 1 + s - first for s in range(first, known[0])})
+    # The number beside the title line can go unread. The titles themselves identify row 1.
+    if numbers.get(first) == 2:
+        above = sorted((b for b in boxes if slot(b) == first - 1 and middle(b) > top + .008 and 0 <= at(b) < width), key=lambda b: b["x"])
+        if grid_review.titled(columns, [b["text"] for b in above]):
+            first -= 1
+            numbers[first] = 1
     lines = {}
     for b in sorted(boxes, key=lambda b: b["x"]):
         s = slot(b)
@@ -286,7 +292,7 @@ def _split(seen, current):
             if len(same) != 1:
                 return [], []
             shown.add(same[0])
-    start = 2 if seen["header"] and seen["icon"] else min(shown)
+    start = 2 if seen["header"] and (seen["icon"] or seen["count"]) else min(shown)
     skipped = [where[p] for p in range(start, max(limit)) if p in where and p not in shown]
     return [where[p] for p in sorted(shown)], skipped
 

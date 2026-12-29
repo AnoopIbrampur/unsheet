@@ -80,6 +80,28 @@ class LongSheets(unittest.TestCase):
         wrong = shown(now, icon=1, count="17 of 200 records found")
         self.assertEqual(p.alternatives(self.table, [self.before, self.before, wrong, wrong]), [])
 
+    def test_count_proves_a_filter_whose_arrow_was_not_recognized(self):
+        order = dict(operation="sort", columns=["Amount"], descending=False)
+        keep = dict(operation="filter", column="Amount", operator="greater_than_or_equal", value=200)
+        now = p.advance(self.start, [order, keep])
+        self.assertGreater(now["at"][0], 2)
+        end = shown(now, count=f"{len(now['rows'])} of 200 records found")
+        choices = p.alternatives(self.table, [self.before, self.before, self.after(order), end, end])
+        (steps, _), = choices
+        self.assertEqual([s["operation"] for s in steps], ["sort", "filter"])
+        self.assertEqual(p.advance(self.start, steps)["rows"], now["rows"])
+        wrong = shown(now, count=f"{len(now['rows']) - 1} of 200 records found")
+        self.assertEqual(p.alternatives(self.table, [self.before, self.before, self.after(order), wrong, wrong]), [])
+
+    def test_titles_identify_the_first_row_without_its_number(self):
+        step = dict(operation="sort", columns=["Amount"], descending=True)
+        unread = lambda boxes: [b for b in boxes if b["text"] != "1"]
+        end = unread(self.after(step))
+        self.assertTrue(p.view(end, COLUMNS)["header"])
+        self.assertEqual([s for s, _ in self.solve(end, end)], [[step]])
+        other = unread(shown(self.start, header=["Fuel", "Airline", "Gate"]))
+        self.assertFalse(p.view(other, COLUMNS)["header"])
+
     def test_without_a_count_the_interval_covers_only_visible_rows(self):
         step = dict(operation="filter", column="Amount", operator="greater_than_or_equal", value=300)
         end = self.after(step, icon=1, size=12)
