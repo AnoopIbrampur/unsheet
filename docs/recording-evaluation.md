@@ -7,7 +7,7 @@ The benchmark used 100 scripted recordings of Microsoft Excel on one Mac. Each t
 | [Frozen before capture](https://github.com/AnoopIbrampur/unsheet-demo/commit/29b4286) | 49/100 | 49/100 | 51 | 0 |
 | [Revised using those recordings](https://github.com/AnoopIbrampur/unsheet-demo/commit/4dcf3b1) | 96/100 | 96/100 | 4 | 0 |
 
-Only the first run used unfamiliar recordings. The revised reader recovered 47 cases and retained all 49 previous successes. A later study on unseen recordings is reported below. Zero wrong tables on these runs gives no guarantee about future files.
+Only the first run used unfamiliar recordings. The revised reader recovered 47 cases and retained all 49 previous successes. Two later studies on unseen recordings are reported below. Zero wrong tables on these runs gives no guarantee about future files.
 
 ## Unseen recordings, 28 December 2026
 
@@ -50,6 +50,46 @@ None wrong here does not mean none ever. In a separate simulation with perfect r
 One Mac, one Excel version, one window size, fictional data and scripted actions. The study says nothing about recordings made by people. Both readers and the tasks were built by the same project. Worksheets of 60 to 800 rows had no replacement sheet test.
 
 Two captures were interrupted by someone using the Mac and recorded again before any reading. Four reads needed a second start because the page had not begun reading. The public reader's run was stopped once and resumed when the charger changed, and any read in progress was restarted with no saved result. Excel's "Open recovered workbooks?" banner was visible in at least 94 of the 138 recordings. This set is development data from now on, so later scores on it will not show unseen accuracy. [Download the per-case results](unseen-results.csv)
+
+## Second unseen study, 29 December 2026
+
+The declines above led to changes in how the reader handles titles that run together and single misread characters. Those changes were checked on older recordings, then sealed with 138 new cases, their answers and the scoring rules. The design stayed the same. The natural and long cases used ten subjects the reader had never been shown. The public reader has the same code as 839cab1 above.
+
+| Recordings | Public reader 839cab1 | New reader 8f6878c |
+| --- | ---: | ---: |
+| Same kinds of task and tables as the 96/100 benchmark | 45/50 (90%, 95% CI 79-96%) | 46/50 (92%, 95% CI 81-97%) |
+| More natural tasks and new subjects | 38/60 (63%, 95% CI 51-74%) | 49/60 (82%, 95% CI 70-89%) |
+| Worksheets of 60 to 800 rows | 14/24 (58%, 95% CI 39-76%) | 16/24 (67%, 95% CI 47-82%) |
+| Rules the reader does not support | 3/4 declined | 3/4 declined |
+
+On the natural tasks the new reader gained 11 recordings and lost none (exact paired test, p = 0.001). The differences on the other two groups, one and two recordings, are too small to read anything into. The public reader scored lower here than in the first study on every group, most of all on long worksheets, where it fell from 20/24 to 14/24. Results depend on the subject matter, and two sets of ten subjects do not cover it.
+
+### A wrong rule
+
+Case 079 filtered a sheet to two departments, which the reader does not support. Every row it kept also had a visit fee of 667 or less, so both readers proposed a fee filter as the only rule. It gave the right table for the recording and wrong tables on two of three replacement sheets. On the third it asked for a fee cutoff that had nothing to do with the task. Excel's filter icon was visible on the Department column and the reader did not use it to reject the fee rule. A person can catch this by reading the proposed step. The first study missed it because all four of its unsupported cases were declined.
+
+### Replacement spreadsheets, supported rules
+
+| Sheets | Recordings | Reader | Correct alone | Correct after a cutoff answer | Any wrong table |
+| --- | --- | --- | ---: | ---: | ---: |
+| Ordinary | Benchmark-style | Public | 40/50 | 45/50 | 0/50 |
+| Ordinary | Benchmark-style | New | 41/50 | 46/50 | 0/50 |
+| Ordinary | Natural tasks | Public | 32/60 | 38/60 | 0/60 |
+| Ordinary | Natural tasks | New | 40/60 | 49/60 | 0/60 |
+| Stress | Benchmark-style | Public | 38/50 | 45/50 | 0/50 |
+| Stress | Benchmark-style | New | 39/50 | 46/50 | 0/50 |
+| Stress | Natural tasks | Public | 31/60 | 38/60 | 0/60 |
+| Stress | Natural tasks | New | 39/60 | 49/60 | 0/60 |
+
+The unsupported cases are left out of this table. Counting them, each reader returned 2 wrong replacement tables, both from case 079.
+
+### What still fails
+
+The new reader declined 13 supported recordings and asked for a choice between rules on 10. The planned rule was among the choices all 10 times. Of the 7 short declines, 5 had one misread letter in a category, such as Low read as LoW. Correcting only that letter in a copy produced a verified rule for all 5, one of them after a choice. The other 2 had a small number that was never read. The cause of the 6 long-sheet declines is not established.
+
+### Conduct of the study
+
+The limits of the first study apply here too. Two captures did not start and were recorded again before any reading. The disk filled during the public reader's run and stopped it. Four of its readings were saved with a disk error, so they were set aside and read again before anything was graded. All four matched the originals exactly. The run then waited overnight and resumed. Four reads needed a second start. Each reader was graded once, and these recordings are now development data. [Download the per-case results](unseen-results-2.csv)
 
 ## What changed
 
