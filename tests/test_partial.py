@@ -1,0 +1,141 @@
+import unittest
+
+from unsheet import partial as p
+
+COLUMNS = ["Item", "Amount", "City"]
+CITIES = ["York", "Leeds", "Derby"]
+
+
+def table(n=200):
+    return dict(columns=COLUMNS, rows=[[f"K{100 + i}", (i * 37) % 499 + 1, CITIES[i * i % 3]] for i in range(n)])
+
+
+def screen(lines, header=COLUMNS, icon=None, count=None, start=0):
+    """Boxes for (row number, cells) lines, with an empty list for a blank line."""
+    left, pitch, top, height = .0165, .0635, .256, .0211
+    make = lambda text, x, y, w=.03: dict(text=text, x=x, y=y - .0105, w=w, h=.021, confidence=.98)
+    out = [make(c, left + (i + .5) * pitch - .0045, top, .009) for i, c in enumerate("ABCDEFGH")]
+    if header:
+        lines = [(1, header)] + lines
+    for k, (number, cells) in enumerate(lines):
+        y = top + (k + 1) * height
+        out.append(make(str(number), .003, y, .0095))
+        out += [make(str(v), left + i * pitch + .002, y) for i, v in enumerate(cells) if v is not None]
+    if icon is not None:
+        out.append(dict(make("Y", left + (icon + 1) * pitch - .011, top + height, .01), filterControl=True))
+    if count:
+        out.append(make(count, .058, .974, .085))
+    return out
+
+
+def shown(current, first=0, size=30, blanks=5, **options):
+    at = list(zip(current["at"], current["rows"]))[first:first + size]
+    end = 201 if len(at) < size else None
+    return screen(at + ([(end + i + 1, []) for i in range(blanks)] if end else []), **options)
+
+
+class LongSheets(unittest.TestCase):
+    def setUp(self):
+        self.table = table()
+        self.start = p.state(self.table)
+        self.before = shown(self.start)
+
+    def after(self, *steps, **options):
+        now = p.advance(self.start, list(steps))
+        return shown(now, header=now["columns"], **options)
+
+    def solve(self, *endings):
+        return p.alternatives(self.table, [self.before, self.before, *endings])
+
+    def test_sort_is_checked_against_the_whole_sheet(self):
+        step = dict(operation="sort", columns=["Amount"], descending=True)
+        end = self.after(step)
+        (steps, _), = self.solve(end, end)
+        self.assertEqual(steps, [step])
+        self.assertEqual(p.evidence(self.table, [self.before, self.before, end, end], steps), dict(seen=30, unclear=0, total=200))
+
+    def test_filter_uses_skipped_row_numbers(self):
+        step = dict(operation="filter", column="City", operator="equals", value="York")
+        end = self.after(step, icon=2)
+        self.assertEqual([s for s, _ in self.solve(end, end)], [[step]])
+
+    def test_a_row_that_should_be_visible_is_a_contradiction(self):
+        step = dict(operation="filter", column="City", operator="equals", value="York")
+        now = p.advance(self.start, [step])
+        lines = list(zip(now["at"], now["rows"]))
+        del lines[4]
+        seen = p.view(screen(lines[:30]), COLUMNS)
+        self.assertIsNone(p.check(seen, now, self.table))
+
+    def test_status_bar_count_finds_the_boundary_off_screen(self):
+        step = dict(operation="filter", column="Amount", operator="greater_than_or_equal", value=30)
+        now = p.advance(self.start, [step])
+        end = shown(now, icon=1, count=f"{len(now['rows'])} of 200 records found")
+        frames = [self.before, self.before, end, end]
+        (steps, _), = p.alternatives(self.table, frames)
+        self.assertEqual(p.advance(self.start, steps)["rows"], now["rows"])
+        gap, = p.gaps(self.table, frames, steps)
+        values = [r[1] for r in self.table["rows"]]
+        self.assertEqual((gap["kept"], gap["hidden"]), (min(v for v in values if v >= 30), max(v for v in values if v < 30)))
+        wrong = shown(now, icon=1, count="17 of 200 records found")
+        self.assertEqual(p.alternatives(self.table, [self.before, self.before, wrong, wrong]), [])
+
+    def test_without_a_count_the_interval_covers_only_visible_rows(self):
+        step = dict(operation="filter", column="Amount", operator="greater_than_or_equal", value=300)
+        end = self.after(step, icon=1, size=12)
+        frames = [self.before, self.before, end, end]
+        (steps, _), = p.alternatives(self.table, frames)
+        gap, = p.gaps(self.table, frames, steps)
+        self.assertLess(gap["hidden"], 300)
+        self.assertGreaterEqual(gap["kept"], 300)
+
+    def test_active_filter_icon_blocks_an_unfiltered_explanation(self):
+        step = dict(operation="sort", columns=["Amount"], descending=True)
+        end = self.after(step, icon=1)
+        self.assertEqual(self.solve(end, end), [])
+        scrolled = shown(p.advance(self.start, [step]), first=10, header=None)
+        self.assertEqual(self.solve(end, scrolled, scrolled), [])
+
+    def test_scrolled_ending_without_a_header(self):
+        step = dict(operation="sort", columns=["Item"], descending=True)
+        now = p.advance(self.start, [step])
+        scrolled = shown(now, first=40, header=None)
+        self.assertEqual([s for s, _ in self.solve(shown(now), scrolled, scrolled)], [[step]])
+
+    def test_one_conflicting_row_blocks_the_result(self):
+        step = dict(operation="sort", columns=["Amount"], descending=True)
+        end = self.after(step)
+        broken = [dict(b) for b in end]
+        next(b for b in broken if b["text"].startswith("K"))["text"] = "Q777"
+        self.assertEqual(self.solve(end, broken), [])
+
+    def test_endings_must_agree(self):
+        end = self.after(dict(operation="sort", columns=["Amount"], descending=True))
+        self.assertEqual(self.solve(end, self.before), [])
+        self.assertEqual(self.solve(self.before, end), [])
+
+    def test_damaged_text_is_reported_not_hidden(self):
+        step = dict(operation="sort", columns=["Amount"], descending=True)
+        end = self.after(step)
+        soft = [dict(b) for b in end]
+        for b in [b for b in soft if b["text"].startswith("K")][:3]:
+            b["text"] = b["text"].replace("1", "l", 1).replace("2", "Z", 1)
+        frames = [self.before, self.before, soft, soft]
+        (steps, _), = p.alternatives(self.table, frames)
+        self.assertGreater(p.evidence(self.table, frames, steps)["unclear"], 0)
+
+    def test_fully_visible_sheets_keep_the_strict_check(self):
+        small = dict(columns=COLUMNS, rows=self.table["rows"][:12])
+        before = shown(p.state(small), size=12, blanks=0)
+        self.assertFalse(p.applies(small, [before, before, before]))
+
+    def test_row_numbers_survive_isolated_misreads(self):
+        boxes = [dict(b) for b in self.before]
+        next(b for b in boxes if b["text"] == "14")["text"] = "74"
+        boxes.remove(next(b for b in boxes if b["text"] == "20"))
+        seen = p.view(boxes, COLUMNS)
+        self.assertEqual([line["number"] for line in seen["lines"]], list(range(2, 32)))
+
+
+if __name__ == "__main__":
+    unittest.main()
