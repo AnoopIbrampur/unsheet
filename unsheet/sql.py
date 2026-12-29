@@ -405,6 +405,8 @@ def export_sql(workflow: dict, input_columns: Mapping[str, Sequence[str]] | None
     previous, columns, complete = inputs[starting_input]
     for number, step in enumerate(definition["steps"], 1):
         try:
+            if step.get("semantics") == "excel":
+                raise SqlExportError("Excel's handling of case and blank cells has no equivalent in SQL export. Use Python export.")
             columns, complete, sql = _step(step, columns, complete, previous, inputs, order)
             _check_schema(columns)
         except SqlExportError as exc:

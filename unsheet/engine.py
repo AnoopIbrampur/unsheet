@@ -218,6 +218,32 @@ def _check_match(step: dict[str, Any]) -> None:
         raise WorkflowError(f"{op} requires a number or text comparison value.")
 
 
+SEMANTICS = _choice("exact", "excel", required=False)
+
+
+def _excel_order(cell: Cell) -> tuple:
+    """Numbers, then text without regard to case, then booleans. Blanks are separate."""
+    if type(cell) is bool:
+        return 2, cell
+    return (0, cell) if _is_number(cell) else (1, cell.casefold())
+
+
+def _excel_matches(cell: Cell, op: str, value: Any) -> bool:
+    """AutoFilter ignores case and hides cells of another type instead of failing."""
+    if isinstance(value, list):
+        value = [item.casefold() if isinstance(item, str) else item for item in value]
+    elif isinstance(value, str):
+        value = value.casefold()
+    if isinstance(cell, str):
+        cell = cell.casefold()
+    if op in RELATIONS and not (_is_number(cell) and _is_number(value)
+                                or isinstance(cell, str) and isinstance(value, str)):
+        return False
+    if op in TEXT_MATCHERS and not isinstance(cell, str):
+        return False
+    return _matches(cell, op, value)
+
+
 def _matches(cell: Cell, op: str, value: Any) -> bool:
     if op == "is_null":
         return cell is None
@@ -241,23 +267,25 @@ def _matches(cell: Cell, op: str, value: Any) -> bool:
     return RELATIONS[op](cell, value)
 
 
-@operation("filter", "Filter rows", column=COLUMN, operator=OPERATOR, value=MATCH_VALUE)
+@operation("filter", "Filter rows", column=COLUMN, operator=OPERATOR, value=MATCH_VALUE, semantics=SEMANTICS)
 def _filter(table, step, _context):
     index = _indices(table, [step["column"]])[0]
+    match = _excel_matches if step.get("semantics") == "excel" else _matches
     return _table(table["columns"], [
-        row for row in table["rows"] if _matches(row[index], step["operator"], step.get("value"))
+        row for row in table["rows"] if match(row[index], step["operator"], step.get("value"))
     ])
 
 
 @operation("sort", "Sort rows", columns=COLUMNS,
-           descending=Field(lambda x: type(x) is bool, "true or false", False))
+           descending=Field(lambda x: type(x) is bool, "true or false", False), semantics=SEMANTICS)
 def _sort(table, step, _context):
     rows = table["rows"].copy()
+    rank = _excel_order if step.get("semantics") == "excel" else lambda cell: cell
     for index in reversed(_indices(table, step["columns"])):
         present = [row for row in rows if row[index] is not None]
         absent = [row for row in rows if row[index] is None]
         try:
-            rows = sorted(present, key=lambda row: row[index], reverse=step.get("descending", False)) + absent
+            rows = sorted(present, key=lambda row: rank(row[index]), reverse=step.get("descending", False)) + absent
         except TypeError as exc:
             raise WorkflowError("Cannot sort mixed text and numeric values. Convert the column first.") from exc
     return _table(table["columns"], rows)
@@ -267,13 +295,16 @@ def _key(row: list[Cell] | tuple[Cell, ...]) -> tuple:
     return tuple(("bool", cell) if type(cell) is bool else ("value", cell) for cell in row)
 
 
-@operation("drop_duplicates", "Remove duplicate rows", columns=OPTIONAL_COLUMNS)
+@operation("drop_duplicates", "Remove duplicate rows", columns=OPTIONAL_COLUMNS, semantics=SEMANTICS)
 def _drop_duplicates(table, step, _context):
     positions = _indices(table, step.get("columns", table["columns"]))
     seen = set()
     kept = []
     for row in table["rows"]:
-        key = _key([row[index] for index in positions])
+        cells = [row[index] for index in positions]
+        if step.get("semantics") == "excel":
+            cells = [cell.casefold() if isinstance(cell, str) else cell for cell in cells]
+        key = _key(cells)
         if key not in seen:
             seen.add(key)
             kept.append(row)
@@ -432,13 +463,13 @@ def _expression(expression: str) -> ast.AST:
     return body
 
 
-def _compile_expression(node: ast.AST, table: Table) -> Callable[[list[Cell]], Cell]:
+def _compile_expression(node: ast.AST, table: Table, blank: Cell = None) -> Callable[[list[Cell]], Cell]:
     if isinstance(node, ast.Constant):
         return lambda _row: node.value
     if isinstance(node, ast.Call) and node.func.id != "col":
         name = node.func.id
         if name == "excel_round":
-            operand = _compile_expression(node.args[0], table)
+            operand = _compile_expression(node.args[0], table, blank)
             precision = node.args[1]
             places = -precision.operand.value if isinstance(precision, ast.UnaryOp) else precision.value
             unit = Decimal(1).scaleb(-places)
@@ -458,7 +489,7 @@ def _compile_expression(node: ast.AST, table: Table) -> Callable[[list[Cell]], C
                 return result
 
             return rounded
-        children = [_compile_expression(child, table) for child in node.args]
+        children = [_compile_expression(child, table, blank) for child in node.args]
         fn = {"excel_min": min, "excel_max": max, "excel_abs": lambda args: abs(args[0])}[name]
 
         def numeric(row):
@@ -474,11 +505,11 @@ def _compile_expression(node: ast.AST, table: Table) -> Callable[[list[Cell]], C
             cell = row[index]
             if cell is not None and not _is_number(cell):
                 raise WorkflowError(f"Calculated column requires numeric values in {name!r}.")
-            return cell
+            return blank if cell is None else cell
 
         return read
     if isinstance(node, ast.UnaryOp):
-        operand = _compile_expression(node.operand, table)
+        operand = _compile_expression(node.operand, table, blank)
         sign = SIGNS[type(node.op)]
 
         def signed(row):
@@ -487,8 +518,8 @@ def _compile_expression(node: ast.AST, table: Table) -> Callable[[list[Cell]], C
 
         return signed
 
-    left = _compile_expression(node.left, table)
-    right = _compile_expression(node.right, table)
+    left = _compile_expression(node.left, table, blank)
+    right = _compile_expression(node.right, table, blank)
     apply = ARITHMETIC[type(node.op)]
 
     def arithmetic(row):
@@ -516,9 +547,11 @@ def _derive(table: Table, name: str, calculate: Callable[[list[Cell]], Cell]) ->
 
 @operation("calculate", "Create a calculated column", column=COLUMN, expression=Field(
     lambda v: _string(v) and len(v) <= 256, "an arithmetic expression up to 256 characters",
-))
+), semantics=SEMANTICS)
 def _calculate(table, step, context):
-    arithmetic = _compile_expression(_expression(step["expression"]), table)
+    # A formula reads an empty cell as zero. Other sources keep missing values missing.
+    arithmetic = _compile_expression(_expression(step["expression"]), table,
+                                     0 if step.get("semantics") == "excel" else None)
     zeros = 0
 
     def calculate(row):

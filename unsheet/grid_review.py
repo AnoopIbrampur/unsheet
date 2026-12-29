@@ -6,7 +6,7 @@ Results are for review: several operations can explain an identical output.
 import re
 from statistics import median
 from collections import Counter
-from . import engine, local_vision
+from . import engine, local_vision, reuse
 
 
 def compact(v):
@@ -101,7 +101,7 @@ def flow(cols, steps):
 
 def simulate(table, steps):
     try:
-        return engine.execute(flow(table['columns'], steps), {'input': table})['output']
+        return engine.execute(reuse.excel(flow(table['columns'], steps)), {'input': table})['output']
     except (ValueError, ArithmeticError, TypeError):
         return None
 
