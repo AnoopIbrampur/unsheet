@@ -54,6 +54,19 @@ class LongSheets(unittest.TestCase):
         self.assertEqual(steps, [step])
         self.assertEqual(p.evidence(self.table, [self.before, self.before, end, end], steps), dict(seen=29, unclear=0, total=200))
 
+    def test_filter_after_a_sort_with_a_scrolled_ending(self):
+        sort = dict(operation="sort", columns=["Amount"], descending=True)
+        keep = dict(operation="filter", column="Amount", operator="less_than_or_equal", value=150)
+        middle, now = p.advance(self.start, [sort]), p.advance(self.start, [sort, keep])
+        total = f"{len(now['rows'])} of 200 records found"
+        end = shown(now, first=6, header=None, count=total)
+        views = [self.before, self.before, shown(middle), shown(now, icon=1, count=total), end, end]
+        found = [s for s, _ in p.alternatives(self.table, views)]
+        self.assertEqual([[s["operation"] for s in steps] for steps in found], [["sort", "filter"]])
+        self.assertEqual(p.advance(self.start, found[0])["rows"], now["rows"])
+        # Without the view that shows the skipped rows, the filter stays unproven.
+        self.assertEqual(p.alternatives(self.table, views[:3] + [end, end]), [])
+
     def test_funnel_on_another_column_rejects_the_rule(self):
         step = dict(operation="filter", column="City", operator="equals", value="York")
         for marks, expected in (("001", [[step]]), ("010", []), ("01", [[step]])):

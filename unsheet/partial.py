@@ -434,7 +434,7 @@ def alternatives(table, frames, prefix=None):
     else:
         for steps, detail in _single(final, start, table, frames):
             consider(steps, detail, 0)
-    for seen in middle[:12]:
+    for index, seen in enumerate(middle[:12]):
         bases = [(prefix, "Explicit controls")] if prefix else _single(seen, start, table, frames, allow_two=False)
         for steps, detail in bases:
             now = advance(start, steps)
@@ -448,6 +448,11 @@ def alternatives(table, frames, prefix=None):
             for more, _ in _single(final, now, table, frames, allow_two=False):
                 if exact(final, advance(now, more)) > already:
                     consider(steps + more, detail + " · intermediate view confirmed", 1)
+            # A scrolled ending cannot show which rows a filter skipped. An earlier view of it can.
+            for later in middle[index + 1:12]:
+                for more in _filters(later, now) if later["header"] else ():
+                    if exact(final, advance(now, [more])) > already:
+                        consider(steps + [more], detail + " · intermediate view confirmed", 1)
     return choices
 
 
