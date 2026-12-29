@@ -50,6 +50,42 @@ class GridReview(unittest.TestCase):
         self.assertEqual(fix('AXo','3'),'AXo')
         self.assertEqual(fix('AXO','3'),'AXO')
 
+    def test_titles_read_as_one(self):
+        def sheet(head, rows):
+            line=lambda y,cells:[dict(x=x,y=y,h=.02,w=w,text=v,confidence=.95) for x,w,v in cells]
+            boxes=line(.2,[(.05+i*.1,.02,c) for i,c in enumerate('ABCDE')])+line(.24,head)
+            for j,row in enumerate(rows):
+                boxes+=line(.28+j*.04,[(.05+i*.1,.04,v) for i,v in enumerate(row)])
+            return boxes
+        t=dict(columns=['Flight No','Seats','Checked Bags','Terminal'],
+               rows=[['FL1',215,49,'North'],['FL2',279,170,'Gate'],['FL3',62,75,'Dock'],['FL4',55,20,'Gate']])
+        plain=[(.05,.05,'Flight No'),(.15,.04,'Seats')]
+        rows=[[str(v) for v in r] for r in t['rows']]
+        kept=[r for r in rows if r[3]=='Gate']
+        for title in ('Checked Bags Terminal','Checked BagsTerminal','-T Checked Bags Terminal','Checked Bag:-T Terminal'):
+            head=plain+[(.23,.13,title)]
+            self.assertEqual(g.grid(sheet(head,rows),t['columns']),('',rows))
+            frames=[sheet(plain+[(.25,.05,'Checked Bags'),(.35,.05,'Terminal')],rows)]+[sheet(head,kept)]*3
+            self.assertEqual([s for s,_ in g.alternatives(t,frames)],
+                             [[dict(operation='filter',column='Terminal',operator='equals',value='Gate')]])
+        for wrong in ('Fuel Cost Airline','Terminal'):
+            self.assertIsNone(g.grid(sheet(plain+[(.23,.13,wrong)],rows),t['columns']))
+
+    def test_text_repair_needs_the_rest_of_the_row(self):
+        t=dict(columns=['Lease','Rent','Deposit','Property'],
+               rows=[['LS230',2081,904,'Midtown'],['LS278',1149,1680,'Harbor'],['LS670',2008,1794,'Cedar']])
+        fix=lambda *row:g.repair(t,('',[list(row)]))[1][0]
+        self.assertEqual(fix('L230','2081','904 Midtown')[0],'LS230')
+        self.assertEqual(fix('LS230','2081','904 Midtowm')[2],'904Midtown')
+        self.assertEqual(fix('L230','2081','904 Midtowm')[0],'L230')  # Two damaged cells in one row prove nothing.
+        self.assertEqual(fix('L230','2081','904Midtown','2985')[0],'LS230')
+        self.assertEqual(fix('L230','2081','905Midtown')[0],'L230')
+        self.assertEqual(fix('L230','2080','904Midtown')[0],'L230')
+        self.assertEqual(fix('LS23','2081','904Midtown')[0],'LS23')  # A digit is never supplied.
+        self.assertEqual(fix('LS230','2081','904 Midtowx')[2],'904 Midtowx')
+        t['rows'].append(['LX230',2081,904,'Midtown'])
+        self.assertEqual(fix('L230','2081','904Midtown')[0],'L230')
+
     def test_endpoint_must_agree(self):
         def sheet(rows):
             return [dict(x=.05+i*.1,y=.2+j*.04,h=.02,w=.04,text=v,confidence=.95)

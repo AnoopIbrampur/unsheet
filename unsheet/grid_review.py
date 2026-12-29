@@ -4,6 +4,7 @@ OCR is untrusted. Only propose declarative engine steps, never execute cell text
 Results are for review: several operations can explain an identical output.
 """
 import re
+from difflib import SequenceMatcher
 from statistics import median
 from collections import Counter
 from . import engine, local_vision, reuse
@@ -29,6 +30,13 @@ def bands(boxes):
             lines.append((y, []))
         lines[-1][1].append(b)
     return [(y, sorted(bs, key=lambda b: b['x'])) for y, bs in lines]
+
+
+def titled(cols, texts):
+    """Compare the whole title line. Two titles can be read as one, or a filter arrow can cover a letter."""
+    want = joined(cols).casefold()
+    text = joined(texts).casefold()[:len(want)+len(cols)]
+    return SequenceMatcher(None,want,text,autojunk=False).ratio()>=.8
 
 
 def grid(boxes, cols, *, control=False):
@@ -65,7 +73,7 @@ def grid(boxes, cols, *, control=False):
                 if len(target)>=4 and target not in values and any(
                         v[1:]==target and v[0] in 'il|' for v in values):
                     hits+=1
-        if hits < max(2,len(cols)*.6):
+        if hits < max(2,len(cols)*.6) and not titled(cols,[b['text'] for b in head if 0<=at(b)<len(cols)]):
             continue
         extra = next(iter(labels)) if len(labels)==1 else ''
         if not re.fullmatch(r'[A-Za-z_][\w .-]{1,60}',extra) or extra in cols:
@@ -267,12 +275,18 @@ def _letter_variant(raw, value):
     if b.endswith('lll') and a==b[:-2]:
         return True
     if (len(a)==len(b) and len(b)>=5 and sum(c!=d for c,d in zip(a,b))==1
-            and all(c==d or {c,d}=={'l','t'} for c,d in zip(a,b))):
+            and all(c==d or {c,d} in ({'l','t'},{'m','n'}) for c,d in zip(a,b))):
         return True
     # Three vertical strokes can be compressed into a pair of glyphs.
     if len(a)>=3 and a[-2:] in ('rl','rt') and b.endswith('lll') and a[:-2]==b[:-3]:
         return True
     return a==b or (len(b)==len(a)+1 and any(b[:i]+b[i+1:]==a for i in range(len(b))))
+
+
+def _lost_letter(raw, value):
+    """One letter of an ID was not read. A missing digit is never assumed."""
+    return len(raw)>=3 and len(value)==len(raw)+1 and any(
+        c.isalpha() and value[:i]+value[i+1:]==raw for i,c in enumerate(value))
 
 
 def _supported_text(source, domains, tokens):
@@ -288,6 +302,14 @@ def _supported_text(source, domains, tokens):
                  and compact(tokens[1])==compact(row[1])}
         if len(options)==1:
             fresh[0]=options.pop()
+    elif first not in domains[0] and any(c.isdigit() for c in first):
+        # An ID can lose one letter. Every other cell of the row must agree, and only one row may fit.
+        rest=joined(tokens[1:])
+        found=[compact(row[0]) for row in source if _lost_letter(first,compact(row[0]))
+               and compact(row[1]) and compact(tokens[1])==compact(row[1])
+               and sum(v is not None for v in row[1:])>=2 and rest.startswith(joined(row[1:]))]
+        if len(found)==1:
+            fresh[0]=found[0]
     for k in range(1,len(tokens)):
         raw=compact(tokens[k])
         if not raw or not raw[-1].isalpha():

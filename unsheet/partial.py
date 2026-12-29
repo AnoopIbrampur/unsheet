@@ -135,10 +135,7 @@ def view(boxes, columns):
         clean = grid_review.compact
         hits = sum(any(clean(b["text"]).casefold() == clean(c).casefold() and j <= at(b) < j + 1 for b in head)
                    for j, c in enumerate(columns))
-        # A filter arrow can join two titles into one reading.
-        want = grid_review.joined(columns).casefold()
-        text = grid_review.joined(b["text"] for b in head).casefold()[:len(want) + width]
-        header = hits >= max(2, width * .6) or SequenceMatcher(None, want, text, autojunk=False).ratio() >= .8
+        header = hits >= max(2, width * .6) or grid_review.titled(columns, [b["text"] for b in head])
         icon = any(b.get("filterControl") is True for b in head)
         labels = {b["text"] for b in head if width <= at(b) < width + 1 and b["confidence"] > .55 and len(b["text"]) > 1
                   and not (at(b) % 1 > .78 and re.fullmatch(r"(?=.*[0-9])[][.|0-9?T]{2,4}", b["text"]))}
