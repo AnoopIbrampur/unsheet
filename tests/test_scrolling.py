@@ -100,6 +100,16 @@ End Sub'''
                       dict(full, controls=full["controls"].replace("-", "+"))]:
             self.assertIsNone(propose(partial, other)["workflow"])
 
+    def test_headers_scroll_away_from_a_recorded_formula(self):
+        full = dict(reading(1, "Calculated column", "New column: Need\nFormula: =C2-B2"), subtitle="Excel D2 · Verify")
+        later = [dict(reading(t, "Check formula bar", "Formula: =C2-B2"), subtitle="Cell D2 · Verify") for t in (9, 10, 20)]
+        self.assertEqual(len(propose(full, *later)["workflow"]["steps"]), 1)
+        # Another cell, another formula or a gap in the evidence still needs review.
+        other = dict(later[1], subtitle="Cell D3 · Verify")
+        edited = dict(later[1], controls="Formula: =C2+B2")
+        for views in ([other], [edited], [later[0], other], [later[0], edited, later[2]]):
+            self.assertIsNone(propose(full, *views)["workflow"])
+
     def test_dynamic_formula_range_and_header(self):
         code = '''Sub Replenish()
 Dim last As Long

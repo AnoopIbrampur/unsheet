@@ -508,6 +508,15 @@ def _corroborated(timeline, i):
                 and neighbors[0]["controls"].partition("\n")[2] == controls)
     if item["heading"] == "Check formula bar":
         match = re.match(r"Cell ([A-Z]+[0-9]+) ·", item["subtitle"])
+        # The cell stays selected while the headers scroll away. The step was
+        # already read in full, so more views of the same formula add nothing.
+        earlier = i - 1
+        while earlier >= 0 and all(timeline[earlier][k] == item[k] for k in TEXT_FIELDS):
+            earlier -= 1
+        if (match and earlier >= 0 and timeline[earlier]["heading"] == "Calculated column"
+                and timeline[earlier]["subtitle"].startswith(f"Excel {match[1]} ·")
+                and timeline[earlier]["controls"].partition("\n")[2] == controls):
+            return True
         complete = [n for n in neighbors if n["heading"] == "Calculated column"]
         return bool(match and complete and len({n["controls"] for n in complete}) == 1
                     and all(n["subtitle"].startswith(f"Excel {match[1]} ·")
