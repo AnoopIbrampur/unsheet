@@ -7,7 +7,7 @@ The benchmark used 100 scripted recordings of Microsoft Excel on one Mac. Each t
 | [Frozen before capture](https://github.com/AnoopIbrampur/unsheet-demo/commit/29b4286) | 49/100 | 49/100 | 51 | 0 |
 | [Revised using those recordings](https://github.com/AnoopIbrampur/unsheet-demo/commit/4dcf3b1) | 96/100 | 96/100 | 4 | 0 |
 
-Only the first run used unfamiliar recordings. The revised reader recovered 47 cases and retained all 49 previous successes. Two later studies on unseen recordings are reported below. Zero wrong tables on these runs gives no guarantee about future files.
+Only the first run used unfamiliar recordings. The revised reader recovered 47 cases and retained all 49 previous successes. Three later studies on unseen recordings are reported below. Zero wrong tables on these runs gives no guarantee about future files.
 
 ## Unseen recordings, 28 December 2026
 
@@ -95,11 +95,41 @@ These results come from recordings used to make the fixes, so they are not unsee
 - All 6 long-sheet declines were traced. In 5 the arrow that expands the formula bar was read as part of the formula. In 1 the filter was only visible before the window scrolled.
 - The search for the row of column letters now requires them in order from left to right. Toolbar buttons had been taken for that row in some recordings.
 
-Read again with the fixes, this study's recordings gave 48/50, 51/60 and 22/24 correct tables. All four unsupported cases were declined. Across 426 earlier recordings no result got worse and no table was wrong. In one recording another page element covered the Run button during the test. The cause is not established, and a second run gave the same table as before. A new sealed set is needed to measure the effect.
+Read again with the fixes, this study's recordings gave 48/50, 51/60 and 22/24 correct tables. All four unsupported cases were declined. Across 426 earlier recordings no result got worse and no table was wrong. In one recording another page element covered the Run button during the test. The cause is not established, and a second run gave the same table as before. The third study below measured them on new recordings.
 
 ### Conduct of the study
 
 The limits of the first study apply here too. Two captures did not start and were recorded again before any reading. The disk filled during the public reader's run and stopped it. Four of its readings were saved with a disk error, so they were set aside and read again before anything was graded. All four matched the originals exactly. The run then waited overnight and resumed. Four reads needed a second start. Each reader was graded once, and these recordings are now development data. [Download the per-case results](unseen-results-2.csv)
+
+## Third unseen study, 29 December 2026
+
+This study measured the fixes above on 154 new cases with ten new subjects. The repair of a misread letter in a short category was also included. The cases, answers, both readers and the scoring rules were fixed before recording. The previous reader is 8f6878c, the one measured in the second study. The new reader is a11349b.
+
+| Recordings | Previous reader 8f6878c | New reader a11349b |
+| --- | ---: | ---: |
+| Same kinds of task and tables as the 96/100 benchmark | 48/50 (96%, 95% CI 87-99%) | 48/50 (96%, 95% CI 87-99%) |
+| More natural tasks and new subjects | 47/60 (78%, 95% CI 66-87%) | 48/60 (80%, 95% CI 68-88%) |
+| Worksheets of 60 to 800 rows | 14/24 (58%, 95% CI 39-76%) | 14/24 (58%, 95% CI 39-76%) |
+| Rules the reader does not support, random data | 10/10 declined | 10/10 declined |
+| Rules the reader does not support, look-alike data | 1/10 declined | 10/10 declined |
+
+The filter button check worked on new recordings. The other fixes did not show a gain. They had raised the second study's long worksheets from 16 to 22 of 24 when those recordings were read again, but here both readers got 14. Scores on recordings used to make a fix overstated its effect.
+
+### Look-alike cases
+
+A random sheet rarely has the coincidence behind case 079. Ten unsupported cases were therefore built so that the kept rows also fit a cutoff in another column. They are a stress test and say nothing about how often this happens. The previous reader proposed a wrong rule in 9 of the 10 and returned 8 wrong tables on 30 replacement sheets. The new reader declined all 10.
+
+### Replacement spreadsheets, supported rules
+
+The new reader got 286 of 330 sheets right, 51 of them after a cutoff answer. Another 42 gave no result because the recording was declined or needed a choice. Two were wrong, both from case 077, and the previous reader made the same mistake. That recording removed duplicates and then sorted. The rows left after removing duplicates were already in order, so the sort changed nothing that could be seen, and the reader proposed only the first step.
+
+### What still fails
+
+The new reader declined 19 supported recordings and asked for a choice between rules on 5. The planned rule was among the choices all 5 times. Two subjects account for 14 of the 19. All 7 work order recordings and 7 of 10 menu item recordings were declined. The reader took the letter O in IDs such as WO123 for a zero or a lowercase letter, and the letter I in MI123 for a one. Correcting only the IDs in copies of the readings gave the right table for 9 of the 19, 8 of them from these two subjects. The other 10 have a different or additional cause that has not been traced.
+
+### Conduct of the study
+
+The limits of the first study apply here too. All 154 recordings were captured in one session. Two reads needed a second start. Each reader was graded once, and these recordings are now development data. [Download the per-case results](unseen-results-3.csv)
 
 ## What changed
 
