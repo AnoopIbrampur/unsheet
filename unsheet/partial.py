@@ -6,6 +6,7 @@ position must agree, including the rows a filter skipped. The result states how 
 was seen. It never claims more than that.
 """
 
+import bisect
 import re
 from difflib import SequenceMatcher
 from statistics import median
@@ -18,21 +19,48 @@ OPENING = .6  # The opening only shows that this is the same file. The ending pr
 _MARK = "__unsheet_position__"
 
 
-def _axis(boxes):
-    """Find the column letters. Return their height, left edge and column pitch."""
+def _axis(boxes, width):
+    """Find the column letters. Return their height and the left edge of every column.
+
+    Columns can all have different widths. Excel centers each letter, and the row
+    numbers mark where column A begins.
+    """
+    middle = lambda b: b["x"] + b["w"] / 2
+    strips = []
     for y, strip in grid_review.bands(boxes):
-        found = [(ord(b["text"]) - 65, b["x"] + b["w"] / 2) for b in strip if re.fullmatch("[A-Z]", b["text"])]
-        if y > .5 or len(found) < 3:
+        letters = [(middle(b), ord(b["text"]) - 65) for b in strip if re.fullmatch("[A-Z]", b["text"])]
+        found = {j: x for x, j in _increasing(letters)}
+        if y <= .5 and len(found) >= 3 and min(found) <= 1:
+            strips.append((y, found))
+    # The ribbon also holds single letters, such as B and I. The real strip has the most.
+    for y, found in sorted(strips, key=lambda s: -len(s[1])):
+        known = sorted(found)
+        gaps = [(found[k] - found[j]) / (k - j) for j, k in zip(known, known[1:])]
+        if median(gaps) <= .02:
             continue
-        steps = [(x2 - x1) / (j - i) for (i, x1), (j, x2) in zip(found, found[1:]) if j > i]
-        if len(steps) != len(found) - 1:
+        # Place an unread letter evenly between its neighbors.
+        for j, k in zip(known, known[1:]):
+            found.update({i: found[j] + (found[k] - found[j]) * (i - j) / (k - j) for i in range(j + 1, k)})
+        if known[0]:
+            found[0] = found[1] - gaps[0]
+        for j in range(known[-1] + 1, width + 2):
+            found[j] = found[j - 1] + gaps[-1]
+        centers = [found[j] for j in range(max(width + 2, known[-1] + 1))]
+        step = centers[1] - centers[0]
+        numbers = [b for b in boxes if b["y"] > y and re.fullmatch("[1-9][0-9]{0,6}", b["text"]) and b["x"] + b["w"] < centers[0]
+                   and middle(b) < centers[0] - .3 * step]
+        if not numbers:
             continue
-        pitch = median(steps)
-        left = median(x - (j + .5) * pitch for j, x in found)
-        if pitch <= .02 or not -.01 <= left <= .1:
-            continue
-        if sum(abs(x - left - (j + .5) * pitch) < .22 * pitch for j, x in found) >= 3:
-            return y, left, pitch
+        # Row numbers are centered in a strip that starts at the window edge.
+        spot = median(middle(b) for b in numbers)
+        edge = max(sorted(b["x"] + b["w"] for b in numbers)[int(.9 * (len(numbers) - 1))], 2 * spot if spot < .03 else 0)
+        edges = [min(edge, centers[0] - .2 * step)]
+        for x, after in zip(centers, centers[1:]):
+            # The letter sits halfway between the edges. Reading noise is damped by
+            # the midpoint between letters, which is exact for equal widths.
+            right, half = 2 * x - edges[-1], (x + after) / 2
+            edges.append((right + half) / 2 if x < right < after else half)
+        return y, edges
     return None
 
 
@@ -47,12 +75,19 @@ def _increasing(items):
 
 def view(boxes, columns):
     """Read visible worksheet lines as {number, tokens}, using the row-number gutter."""
-    axis = _axis(boxes)
+    width = len(columns)
+    axis = _axis(boxes, width)
     if not axis:
         return None
-    top, left, pitch = axis
+    top, edges = axis
     middle = lambda b: b["y"] + b["h"] / 2
-    at = lambda b: (b["x"] + b["w"] / 2 - left) / pitch
+
+    def at(b):
+        """Column position. The whole part is the column, the rest is how far across."""
+        x = b["x"] + b["w"] / 2
+        j = min(max(bisect.bisect_right(edges, x) - 1, 0), len(edges) - 2)
+        return j + (x - edges[j]) / (edges[j + 1] - edges[j])
+
     gutter = sorted((middle(b), int(b["text"])) for b in boxes
                     if middle(b) > top + .008 and at(b) < 0 and re.fullmatch("[1-9][0-9]{0,6}", b["text"]))
     if len(gutter) < 5:
@@ -86,7 +121,6 @@ def view(boxes, columns):
             numbers.update({s: numbers[a] + s - a for s in range(a, b)})
     if first not in numbers and known and numbers[known[0]] - (known[0] - first) == 1:
         numbers.update({s: 1 + s - first for s in range(first, known[0])})
-    width = len(columns)
     lines = {}
     for b in sorted(boxes, key=lambda b: b["x"]):
         s = slot(b)
@@ -101,7 +135,10 @@ def view(boxes, columns):
         clean = grid_review.compact
         hits = sum(any(clean(b["text"]).casefold() == clean(c).casefold() and j <= at(b) < j + 1 for b in head)
                    for j, c in enumerate(columns))
-        header = hits >= max(2, width * .6)
+        # A filter arrow can join two titles into one reading.
+        want = grid_review.joined(columns).casefold()
+        text = grid_review.joined(b["text"] for b in head).casefold()[:len(want) + width]
+        header = hits >= max(2, width * .6) or SequenceMatcher(None, want, text, autojunk=False).ratio() >= .8
         icon = any(b.get("filterControl") is True for b in head)
         labels = {b["text"] for b in head if width <= at(b) < width + 1 and b["confidence"] > .55 and len(b["text"]) > 1
                   and not (at(b) % 1 > .78 and re.fullmatch(r"(?=.*[0-9])[][.|0-9?T]{2,4}", b["text"]))}
@@ -113,9 +150,10 @@ def view(boxes, columns):
             return None
     body = [dict(number=numbers.get(s), tokens=lines[s]["tokens"] if s in lines else [],
                  tall=s in lines and lines[s]["tall"]) for s in range(first + (1 if header else 0), last + 1)]
+    cut = body.pop()["number"] if body else None  # The window can cut through its last line.
     counts = {(int(m[1]), int(m[2])) for b in boxes if b["y"] > .85
               and (m := re.search(r"(\d+)\s*of\s*(\d+)\s*records?\s*found", b["text"], re.I))}
-    return dict(name=name, header=header, icon=icon, lines=body, count=counts.pop() if len(counts) == 1 else None)
+    return dict(name=name, header=header, icon=icon, lines=body, cut=cut, count=counts.pop() if len(counts) == 1 else None)
 
 
 def state(table):
@@ -178,7 +216,7 @@ def _numbered(lines, positions):
 def _row(values, tokens):
     cells = [grid_review.compact(v) for v in values if grid_review.compact(v)]
     want, got = "".join(cells), grid_review.joined(tokens)
-    if want == got:
+    if want.casefold() == got.casefold():  # OCR confuses the case of some letters. No step changes case.
         edges = {len("".join(cells[:i])) for i in range(1, len(cells))}
         whole = all(len(grid_review.joined(tokens[:i])) in edges for i in range(1, len(tokens)))
         return "exact" if whole else "conflict"
@@ -340,7 +378,8 @@ def applies(table, frames):
         seen = view(boxes, table["columns"])
         found = check(seen, state(table), table, OPENING)
         if found:
-            return max(found["exact"] + found["near"]) < len(table["rows"]) + 1
+            bottom = max(found["exact"] + found["near"])
+            return max(bottom, seen["cut"] or 0) < len(table["rows"]) + 1
     return False
 
 

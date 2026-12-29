@@ -52,7 +52,7 @@ class LongSheets(unittest.TestCase):
         end = self.after(step)
         (steps, _), = self.solve(end, end)
         self.assertEqual(steps, [step])
-        self.assertEqual(p.evidence(self.table, [self.before, self.before, end, end], steps), dict(seen=30, unclear=0, total=200))
+        self.assertEqual(p.evidence(self.table, [self.before, self.before, end, end], steps), dict(seen=29, unclear=0, total=200))
 
     def test_filter_uses_skipped_row_numbers(self):
         step = dict(operation="filter", column="City", operator="equals", value="York")
@@ -137,6 +137,39 @@ class LongSheets(unittest.TestCase):
         self.assertEqual(solve(self.before, misread(end, ["Leeds", "York"])), [])
         self.assertEqual(solve(misread(self.before, ["Leeds", "York"]), end), [])
 
+    def test_real_excel_windows(self):
+        # Uneven column widths, a ribbon with letters, a cut bottom row, swapped case and joined titles.
+        edges = [.0185, .085, .125, .24, .30, .35, .40, .45]
+        make = lambda text, x, y, w: dict(text=text, x=x, y=y - .0105, w=w, h=.021, confidence=.95)
+        def excel(current, first=0, arrows=False):
+            out = [make(c, .09 + i * .03, .14, .008) for i, c in enumerate("BIU")]
+            out += [make(c, (a + b) / 2 - .005, .256, .01) for c, a, b in zip("ABCDEFG", edges, edges[1:])]
+            head = [(1, current["columns"])] if not first else []
+            lines = (head + list(zip(current["at"], current["rows"])))[first and first - 1:][:30]
+            for k, (number, cells) in enumerate(lines):
+                y = .278 + k * .0222
+                out.append(make(str(number), .0095 - .0035 * len(str(number)), y, .007 * len(str(number))))
+                for i, v in enumerate(cells):
+                    text = str(v).replace("K1", "k1") if number % 5 == 0 else str(v)
+                    out.append(make(text if number != lines[-1][0] else text[1:] or "?", edges[i] + .002, y, .02))
+            if arrows:
+                titles = [b for b in out if b["text"] in COLUMNS]
+                for b in titles:
+                    out.remove(b)
+                out += [make("Item", edges[0] + .002, .278, .02), make("Amount-TCity", edges[1] + .002, .278, .1)]
+            return out
+        for step, arrows in [(dict(operation="sort", columns=["Amount"], descending=True), False),
+                             (dict(operation="filter", column="City", operator="equals", value="York"), True),
+                             (dict(operation="calculate", column="Double", expression='col("Amount") * 2'), False)]:
+            now = p.advance(self.start, [step])
+            frames = [excel(self.start), excel(self.start), excel(now, arrows=arrows), excel(now, arrows=arrows)]
+            self.assertEqual(p.evidence(self.table, frames, [step]), dict(seen=28, unclear=0, total=len(now["rows"])), step)
+            if step["operation"] != "calculate":
+                self.assertEqual([s for s, _ in p.alternatives(self.table, frames)], [[step]])
+            scrolled = frames[:3] + [excel(now, first=16)] * 2
+            self.assertTrue(p.evidence(self.table, scrolled, [step]), step)
+            self.assertIsNone(p.evidence(self.table, [excel(self.start)] * 2 + [excel(self.start)] * 2, [step]))
+
     def test_fully_visible_sheets_keep_the_strict_check(self):
         small = dict(columns=COLUMNS, rows=self.table["rows"][:12])
         before = shown(p.state(small), size=12, blanks=0)
@@ -147,7 +180,7 @@ class LongSheets(unittest.TestCase):
         next(b for b in boxes if b["text"] == "14")["text"] = "74"
         boxes.remove(next(b for b in boxes if b["text"] == "20"))
         seen = p.view(boxes, COLUMNS)
-        self.assertEqual([line["number"] for line in seen["lines"]], list(range(2, 32)))
+        self.assertEqual([line["number"] for line in seen["lines"]], list(range(2, 31)))
 
 
 if __name__ == "__main__":
