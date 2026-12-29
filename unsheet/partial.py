@@ -14,6 +14,7 @@ from . import engine, grid_review, reuse
 
 MAX_ROWS = 20_000
 MIN_ROWS = 8
+OPENING = .6  # The opening only shows that this is the same file. The ending proves the result.
 _MARK = "__unsheet_position__"
 
 
@@ -185,8 +186,10 @@ def _row(values, tokens):
     return "near" if SequenceMatcher(None, want, got, autojunk=False).ratio() >= .8 else "conflict"
 
 
-def check(seen, current, original):
-    """Return matched worksheet positions, or None on any contradiction."""
+def check(seen, current, original, share=.8):
+    """Return matched worksheet positions, or None on any contradiction.
+
+    `share` is how many of the visible rows must be read without damage."""
     if not seen or not current:
         return None
     extra = current["columns"][len(original["columns"]):]
@@ -225,7 +228,7 @@ def check(seen, current, original):
     if hidden and (not current["filtered"] or any(p in where for p in hidden)):
         return None
     total = len(exact) + len(near)
-    if total < min(MIN_ROWS, len(positions)) or total < 2 or len(exact) < .8 * total:
+    if total < min(MIN_ROWS, len(positions)) or total < 2 or len(exact) < share * total:
         return None
     return dict(exact=exact, near=near, hidden=hidden)
 
@@ -335,7 +338,7 @@ def applies(table, frames):
         return False
     for boxes in frames[:-1]:
         seen = view(boxes, table["columns"])
-        found = check(seen, state(table), table)
+        found = check(seen, state(table), table, OPENING)
         if found:
             return max(found["exact"] + found["near"]) < len(table["rows"]) + 1
     return False
@@ -349,7 +352,7 @@ def alternatives(table, frames, prefix=None):
     views = [view(b, columns) for b in frames]
     final, previous = views[-1], views[-2]
     start = state(table)
-    begin = next((i for i, v in enumerate(views[:-1]) if check(v, start, table)), None)
+    begin = next((i for i, v in enumerate(views[:-1]) if check(v, start, table, OPENING)), None)
     # Damaged text can resemble an untouched row. A change has to explain more rows exactly.
     exact = lambda seen, current: len((check(seen, current, table) or dict(exact=[]))["exact"])
     settled = lambda seen, current: bool(check(seen, current, table)) and not check(seen, current, table)["near"]

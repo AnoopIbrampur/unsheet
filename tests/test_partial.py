@@ -124,6 +124,19 @@ class LongSheets(unittest.TestCase):
         (steps, _), = p.alternatives(self.table, frames)
         self.assertGreater(p.evidence(self.table, frames, steps)["unclear"], 0)
 
+    def test_opening_tolerates_a_word_that_is_always_misread(self):
+        step = dict(operation="sort", columns=["Amount"], descending=True)
+        end = self.after(step)
+        misread = lambda boxes, words: [dict(b, text=b["text"].replace("o", "").replace("ee", "e")) if b["text"] in words else b for b in boxes]
+        opening = misread(self.before, ["York"])
+        share = sum(b["text"] == "York" for b in self.before) / 30
+        self.assertTrue(.2 < share < .4, share)
+        solve = lambda first, last: [s for s, _ in p.alternatives(self.table, [first, first, last, last])]
+        self.assertEqual(solve(opening, end), [[step]])
+        # The ending proves the result, so it stays strict.
+        self.assertEqual(solve(self.before, misread(end, ["Leeds", "York"])), [])
+        self.assertEqual(solve(misread(self.before, ["Leeds", "York"]), end), [])
+
     def test_fully_visible_sheets_keep_the_strict_check(self):
         small = dict(columns=COLUMNS, rows=self.table["rows"][:12])
         before = shown(p.state(small), size=12, blanks=0)
