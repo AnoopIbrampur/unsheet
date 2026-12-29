@@ -75,6 +75,39 @@ class LongSheets(unittest.TestCase):
             self.assertEqual([s for s, _ in self.solve(end, end)], expected)
             self.assertEqual(bool(p.evidence(self.table, [self.before, self.before, end, end], [step])), bool(expected))
 
+    def test_extra_filter_button_is_not_a_column(self):
+        step = dict(operation="filter", column="Amount", operator="less_than_or_equal", value=150)
+        end = self.after(step, icon=1)
+        # Three columns and four buttons. One is a misread, so none of the positions count.
+        end[0]["filters"] = "0010"
+        self.assertEqual([s for s, _ in self.solve(end, end)][0][0]["column"], "Amount")
+        end[0]["filters"] = "001"
+        self.assertEqual(self.solve(end, end), [])
+
+    def added(self, title, typed=True):
+        """Sheet with a new column, before or after its values are filled in."""
+        rows = [row + ([row[1] * 2] if typed else []) for row in self.table["rows"]]
+        return shown(dict(rows=rows, at=self.start["at"]), header=COLUMNS + title)
+
+    def test_title_typed_before_the_first_readable_frame(self):
+        damaged = [dict(b, text="#") if b["text"] in COLUMNS else b for b in self.before]
+        typed, end = self.added(["Twice"], typed=False), self.added(["Twice"])
+        calc = [dict(operation="calculate", column="Twice", expression='col("Amount") * 2')]
+        self.assertTrue(p.evidence(self.table, [damaged, typed, end, end], calc))
+        # Values already in the new column mean the untouched file was never shown.
+        self.assertIsNone(p.evidence(self.table, [damaged, end, end, end], calc))
+
+    def test_filter_button_beside_a_new_title(self):
+        end = self.added(["Twice"])
+        button = dict(end[-1], text="15TI", x=.0165 + 3 * .0635 + .052, w=.012)
+        button["y"] = next(b["y"] for b in end if b["text"] == "Twice")
+        both = end + [button]
+        names = lambda *frames: [v["name"] for v in p._views(self.table, frames)]
+        self.assertEqual(names(self.before, end, both), ["", "Twice", "Twice"])
+        # Without an earlier reading, or with a different one, the title stays unclear.
+        self.assertEqual(names(self.before, both), ["", ""])
+        self.assertEqual(names(self.before, self.added(["Double"]), both), ["", "Double", ""])
+
     def test_filter_uses_skipped_row_numbers(self):
         step = dict(operation="filter", column="City", operator="equals", value="York")
         end = self.after(step, icon=2)

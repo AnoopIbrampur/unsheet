@@ -135,7 +135,7 @@ def view(boxes, columns):
             line["tokens"].append(b["text"])
             line["boxes"].append(b)
             line["tall"] |= b["h"] > 1.7 * height
-    name, header, icon = "", False, False
+    name, header, icon, labels = "", False, False, set()
     if numbers.get(first) == 1 and first in lines:
         head = lines[first]["boxes"]
         clean = grid_review.compact
@@ -156,7 +156,28 @@ def view(boxes, columns):
     cut = body.pop()["number"] if body else None  # The window can cut through its last line.
     counts = {(int(m[1]), int(m[2])) for b in boxes if b["y"] > .85
               and (m := re.search(r"(\d+)\s*of\s*(\d+)\s*records?\s*found", b["text"], re.I))}
-    return dict(name=name, header=header, icon=icon, lines=body, cut=cut, count=counts.pop() if len(counts) == 1 else None)
+    return dict(name=name, labels=labels, header=header, icon=icon, lines=body, cut=cut, count=counts.pop() if len(counts) == 1 else None)
+
+
+def _views(table, frames):
+    """Read every frame. A filter button beside a new title can be read as extra text.
+
+    The title as it was last read on its own settles which part is the title."""
+    found, name = [view(b, table["columns"]) for b in frames], ""
+    for seen in found:
+        if seen and seen["name"]:
+            name = seen["name"]
+        elif seen and name in seen["labels"]:
+            seen["name"] = name
+    return found
+
+
+def _opening(seen, start, table):
+    """The untouched file, also when the first frames were unreadable and a new title is already typed."""
+    found = check(seen, start, table, OPENING)
+    if not found and seen and seen["name"]:
+        found = check(dict(seen, name=""), start, table)
+    return found
 
 
 def state(table):
@@ -381,7 +402,7 @@ def applies(table, frames):
         return False
     for boxes in frames[:-1]:
         seen = view(boxes, table["columns"])
-        found = check(seen, state(table), table, OPENING)
+        found = _opening(seen, state(table), table)
         if found:
             bottom = max(found["exact"] + found["near"])
             return max(bottom, seen["cut"] or 0) < len(table["rows"]) + 1
@@ -393,10 +414,10 @@ def alternatives(table, frames, prefix=None):
     if not applies(table, frames):
         return []
     columns = table["columns"]
-    views = [view(b, columns) for b in frames]
+    views = _views(table, frames)
     final, previous = views[-1], views[-2]
     start = state(table)
-    begin = next((i for i, v in enumerate(views[:-1]) if check(v, start, table, OPENING)), None)
+    begin = next((i for i, v in enumerate(views[:-1]) if _opening(v, start, table)), None)
     # Damaged text can resemble an untouched row. A change has to explain more rows exactly.
     exact = lambda seen, current: len((check(seen, current, table) or dict(exact=[]))["exact"])
     settled = lambda seen, current: bool(check(seen, current, table)) and not check(seen, current, table)["near"]
@@ -463,7 +484,7 @@ def evidence(table, frames, steps):
     if not steps or not applies(table, frames) or grid_review.contradicted(table, frames, steps):
         return None
     out = advance(state(table), steps)
-    views = [view(b, table["columns"]) for b in frames]
+    views = _views(table, frames)
     if not check(views[-1], out, table) or not check(views[-2], out, table) or _active(views) and not out["filtered"]:
         return None
     found = [c for c in (check(v, out, table) for v in views) if c]
@@ -475,7 +496,7 @@ def evidence(table, frames, steps):
 def gaps(table, frames, steps, start=0):
     """Like reuse.gaps, limited to rows that were actually on screen or skipped."""
     found = []
-    views = [view(b, table["columns"]) for b in frames]
+    views = _views(table, frames)
     for index, step in enumerate(steps):
         if index < start or step["operation"] != "filter" or step["operator"] not in engine.RELATIONS:
             continue

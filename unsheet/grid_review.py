@@ -437,13 +437,14 @@ def consensus(grids):
     return name,agreed
 
 
-def filtered_columns(columns, boxes):
+def filtered_columns(columns, boxes, added=0):
     """Columns whose filter button shows a funnel, or None when the buttons are unclear.
 
     The reader marks each button from left to right, 1 for a funnel. A mark only
-    counts when there is one button per column."""
+    counts when there is one button per column. An extra mark is a misread unless
+    the steps added a column, and then no position can be trusted."""
     marks = [b['filters'] for b in boxes if isinstance(b.get('filters'),str)]
-    if len(marks)!=1 or len(marks[0]) not in (len(columns),len(columns)+1) or not re.fullmatch('[01]+',marks[0]):
+    if len(marks)!=1 or len(marks[0]) not in (len(columns),len(columns)+added) or not re.fullmatch('[01]+',marks[0]):
         return None
     return {j for j,m in enumerate(marks[0]) if m=='1'}
 
@@ -453,10 +454,10 @@ def contradicted(table, frames, steps):
 
     Another column can keep the same rows by coincidence. A scrolled window hides
     the buttons, so use the last frames that show them."""
-    seen = [f for f in (filtered_columns(table['columns'],b) for b in frames) if f is not None][-2:]
+    added = [s['column'] for s in steps if s['operation'] in ('calculate','lookup')]
+    seen = [f for f in (filtered_columns(table['columns'],b,len(added)) for b in frames) if f is not None][-2:]
     if not seen or not seen[-1] or (len(seen)==2 and seen[0] and seen[0]!=seen[1]):
         return False
-    added = [s['column'] for s in steps if s['operation'] in ('calculate','lookup')]
     columns = table['columns']+added
     shown = {columns[j] if j<len(columns) else None for j in seen[-1]}
     return shown!={s['column'] for s in steps if s['operation']=='filter'}
