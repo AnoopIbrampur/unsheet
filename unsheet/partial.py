@@ -479,6 +479,25 @@ def alternatives(table, frames, prefix=None):
     return choices
 
 
+def out_of_view(table, frames):
+    """(kept, total) when a filter hid rows but no skipped row number was ever on screen.
+
+    The count says how many rows are gone, not which, so the rule stays unproven."""
+    if not applies(table, frames):
+        return None
+    filtered = [v for v in _views(table, frames) if v and v["count"]]
+    if len(filtered) < 2 or len({v["count"] for v in filtered}) != 1:
+        return None
+    kept, total = filtered[-1]["count"]
+    if not 0 < kept < total or total != len(table["rows"]):
+        return None
+    for seen in filtered:
+        numbers = [line["number"] for line in seen["lines"]]
+        if None in numbers or seen["header"] and numbers[:1] != [2] or any(b - a != 1 for a, b in zip(numbers, numbers[1:])):
+            return None
+    return kept, total
+
+
 def evidence(table, frames, steps):
     """Describe what the ending proves about these exact steps, or None."""
     if not steps or not applies(table, frames) or grid_review.contradicted(table, frames, steps):

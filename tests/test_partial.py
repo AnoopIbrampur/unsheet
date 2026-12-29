@@ -67,6 +67,22 @@ class LongSheets(unittest.TestCase):
         # Without the view that shows the skipped rows, the filter stays unproven.
         self.assertEqual(p.alternatives(self.table, views[:3] + [end, end]), [])
 
+    def test_filter_whose_hidden_rows_were_never_on_screen(self):
+        sort = dict(operation="sort", columns=["Amount"], descending=True)
+        keep = dict(operation="filter", column="Amount", operator="greater_than_or_equal", value=60)
+        middle, now = p.advance(self.start, [sort]), p.advance(self.start, [sort, keep])
+        total = f"{len(now['rows'])} of 200 records found"
+        top = shown(now, icon=1, count=total)
+        views = [self.before, self.before, shown(middle), top, top]
+        self.assertEqual(p.alternatives(self.table, views), [])
+        self.assertEqual(p.out_of_view(self.table, views), (len(now["rows"]), 200))
+        # Scrolling to the end shows the skipped numbers, and the same rule is proven.
+        low = shown(now, first=len(now["rows"]) - 20, header=None, count=total)
+        self.assertIsNone(p.out_of_view(self.table, views + [low, low]))
+        found = [s for s, _ in p.alternatives(self.table, views + [low, low])]
+        self.assertEqual(p.advance(self.start, found[0])["rows"], now["rows"])
+        self.assertIsNone(p.out_of_view(self.table, [self.before, self.before, shown(middle), shown(middle)]))
+
     def test_funnel_on_another_column_rejects_the_rule(self):
         step = dict(operation="filter", column="City", operator="equals", value="York")
         for marks, expected in (("001", [[step]]), ("010", []), ("01", [[step]])):
