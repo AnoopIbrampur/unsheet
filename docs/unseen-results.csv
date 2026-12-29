@@ -1,0 +1,139 @@
+case,set,task,rows,zoom,supported,public_reader,updated_reader,public_replacements_wrong,updated_replacements_wrong
+001,A,Compute and sort,9,95,True,correct,correct,1,0
+002,B,Compute and sort,14,115,True,declined,declined,0,0
+003,B,Cutoff filter,10,95,True,declined,declined,0,0
+004,A,Numeric filter,7,120,True,correct,correct,0,0
+005,B,Category filter,15,95,True,correct,correct,0,0
+006,C,Category filter,120,110,True,declined,correct,0,0
+007,C,Deduplicate,120,90,True,declined,correct,0,0
+008,A,Compute and sort,11,95,True,correct,correct,1,0
+009,A,Deduplicate then sort,7,120,True,asks which rule,asks which rule,0,0
+010,C,Deduplicate,120,100,True,declined,correct,0,0
+011,A,Fill,8,130,True,correct,correct,0,0
+012,B,Category filter,16,95,True,correct,correct,1,0
+013,B,Two keys,8,115,True,correct,correct,1,0
+014,B,Sort then cutoff,12,105,True,declined,declined,0,0
+015,B,Deduplicate then sort,14,120,True,correct,correct,1,0
+016,A,Compute and sort,8,105,True,correct,correct,1,0
+017,B,Compute and sort,15,105,True,correct,correct,1,0
+018,B,Sort,12,105,True,correct,correct,0,0
+019,A,Sort,13,130,True,correct,correct,0,0
+020,A,Compute and filter,11,130,True,correct,correct,0,0
+021,B,Sort then cutoff,9,130,True,declined,declined,0,0
+022,C,Sort then cutoff,60,90,True,declined,correct,0,0
+023,A,Sort then filter,10,130,True,correct,correct,0,0
+024,A,Deduplicate,11,95,True,correct,correct,1,0
+025,B,Arithmetic,14,95,True,declined,declined,0,0
+026,C,Arithmetic,120,90,True,declined,correct,0,0
+027,B,Two categories,8,95,False,declined,declined,0,0
+028,A,Sort,7,120,True,correct,correct,0,0
+029,B,Sort then cutoff,14,105,True,correct,correct,2,0
+030,C,Two keys,500,90,True,declined,correct,0,0
+031,A,Lookup,13,120,True,correct,correct,0,0
+032,B,Two keys,14,120,True,correct,correct,1,0
+033,C,Sort,800,100,True,declined,correct,0,0
+034,B,Arithmetic,15,130,True,correct,correct,1,0
+035,A,Deduplicate,13,105,True,correct,correct,1,0
+036,B,Compute and sort,10,120,True,correct,correct,1,0
+037,C,Category filter,60,100,True,declined,correct,0,0
+038,A,Calculate then sort source,7,115,True,correct,correct,1,0
+039,A,Fill,7,95,True,correct,correct,0,0
+040,A,Compute and filter,10,120,True,correct,correct,0,0
+041,B,Lookup,11,120,True,correct,correct,0,0
+042,B,Deduplicate,8,115,True,correct,correct,1,0
+043,A,Deduplicate then sort,7,130,True,asks which rule,asks which rule,0,0
+044,B,Deduplicate then sort,8,105,True,asks which rule,asks which rule,0,0
+045,B,Sort then cutoff,11,120,True,declined,declined,0,0
+046,C,Cutoff filter,120,110,True,declined,correct,0,0
+047,A,Compute and filter,10,95,True,correct,correct,0,0
+048,C,Sort then cutoff,60,110,True,declined,declined,0,0
+049,C,Cutoff filter,800,100,True,declined,correct,0,0
+050,B,Deduplicate,16,115,True,correct,correct,1,0
+051,B,Deduplicate,13,95,True,correct,correct,1,0
+052,A,Two keys,9,115,True,correct,correct,1,0
+053,C,Deduplicate then sort,60,110,True,declined,asks which rule,0,0
+054,B,Compute and cutoff,15,120,True,asks which rule,asks which rule,0,0
+055,C,Deduplicate then sort,120,90,True,declined,asks which rule,0,0
+056,A,Numeric filter,9,105,True,correct,correct,0,0
+057,B,Deduplicate then sort,9,115,True,declined,declined,0,0
+058,A,Category filter,7,130,True,correct,correct,0,0
+059,B,Category filter,10,115,True,correct,correct,0,0
+060,A,Compute and filter,12,105,True,correct,correct,0,0
+061,B,Two keys,14,105,True,correct,correct,1,0
+062,B,Lookup,13,130,True,correct,correct,0,0
+063,A,Numeric filter,7,120,True,correct,correct,0,0
+064,A,Compute and sort,13,115,True,correct,correct,1,0
+065,B,Sort,13,95,True,correct,correct,0,0
+066,A,Arithmetic,12,120,True,declined,declined,0,0
+067,C,Sort,250,110,True,declined,correct,0,0
+068,A,Arithmetic,9,95,True,correct,correct,1,0
+069,A,Lookup,13,115,True,declined,declined,0,0
+070,A,Two keys,10,130,True,correct,correct,1,0
+071,A,Lookup,12,105,True,correct,correct,0,0
+072,B,Sort,9,105,True,declined,declined,0,0
+073,B,Fill,8,130,True,correct,correct,0,0
+074,C,Two keys,800,90,True,declined,correct,0,0
+075,B,Two keys,16,95,True,correct,correct,1,0
+076,C,Fill,250,110,True,declined,correct,0,0
+077,C,Arithmetic,500,100,True,declined,correct,0,0
+078,B,Cutoff filter,13,130,True,correct,correct,1,0
+079,B,Sort then cutoff,14,95,True,declined,declined,0,0
+080,A,Lookup,9,130,True,correct,correct,0,0
+081,A,Sort,11,105,True,correct,correct,0,0
+082,B,Fill,10,105,True,declined,declined,0,0
+083,B,Fill,13,120,True,correct,correct,0,0
+084,B,Fill,14,115,True,correct,correct,0,0
+085,C,Compute and cutoff,250,100,True,declined,correct,0,0
+086,A,Numeric filter,9,95,True,correct,correct,0,0
+087,B,Sort,10,130,True,correct,correct,0,0
+088,B,Arithmetic,12,105,True,correct,correct,1,0
+089,A,Fill,10,105,True,correct,correct,0,0
+090,A,Compute and filter,12,115,True,correct,correct,0,0
+091,C,Compute and cutoff,800,90,True,declined,correct,0,0
+092,B,Compute and cutoff,12,130,True,correct,correct,2,0
+093,B,Compute and cutoff,10,120,True,correct,correct,3,0
+094,A,Category filter,7,95,True,correct,correct,0,0
+095,A,Arithmetic,13,130,True,correct,correct,1,0
+096,B,Lookup,11,130,True,correct,correct,0,0
+097,C,Lookup,500,90,True,declined,correct,0,0
+098,B,Deduplicate,16,115,True,correct,correct,1,0
+099,A,Deduplicate,9,120,True,correct,correct,1,0
+100,B,Category filter,12,115,True,declined,declined,0,0
+101,B,Arithmetic,13,105,True,correct,correct,1,0
+102,A,Two keys,12,115,True,correct,correct,1,0
+103,C,Compute and sort,250,100,True,declined,correct,0,0
+104,A,Sort then filter,9,115,True,correct,correct,0,0
+105,C,Lookup,60,100,True,declined,correct,0,0
+106,B,Cutoff filter,11,130,True,declined,declined,0,0
+107,A,Two keys,12,105,True,correct,correct,1,0
+108,A,Numeric filter,13,120,True,correct,correct,0,0
+109,B,Fill,13,120,True,correct,correct,0,0
+110,B,Category filter,10,105,True,declined,declined,0,0
+111,A,Category filter,8,115,True,correct,correct,0,0
+112,A,Calculate then sort source,10,115,True,correct,correct,1,0
+113,B,Between,10,120,False,declined,declined,0,0
+114,C,Fill,800,110,True,declined,correct,0,0
+115,B,Two categories,14,120,False,declined,declined,0,0
+116,B,Sort,8,95,True,correct,correct,0,0
+117,B,Arithmetic,16,120,True,correct,correct,1,0
+118,A,Two keys,11,120,True,correct,correct,1,0
+119,C,Compute and sort,800,110,True,declined,declined,0,0
+120,B,Lookup,11,115,True,correct,correct,0,0
+121,A,Sort,13,115,True,correct,correct,0,0
+122,B,Cutoff filter,14,95,True,correct,correct,3,0
+123,B,Compute and sort,10,115,True,correct,correct,1,0
+124,B,Compute and cutoff,13,130,True,correct,correct,2,0
+125,B,Deduplicate then sort,13,95,True,declined,declined,0,0
+126,B,Two keys,16,120,True,correct,correct,1,0
+127,A,Lookup,8,105,True,correct,correct,0,0
+128,A,Fill,13,115,True,correct,correct,0,0
+129,B,Deduplicate,15,130,True,correct,correct,1,0
+130,B,Compute and sort,16,120,True,correct,correct,1,0
+131,B,Lookup,9,130,True,correct,correct,0,0
+132,B,Cutoff filter,10,120,True,correct,correct,2,0
+133,A,Compute and sort,7,105,True,correct,correct,1,0
+134,B,Between,15,115,False,declined,declined,0,0
+135,A,Fill,10,115,True,correct,correct,0,0
+136,A,Sort,12,120,True,correct,correct,0,0
+137,B,Compute and cutoff,14,95,True,declined,declined,0,0
+138,B,Deduplicate then sort,9,120,True,asks which rule,asks which rule,0,0
