@@ -191,6 +191,17 @@ class GridReview(unittest.TestCase):
         t['rows'].append(['W0805',55,324,'Painting'])
         self.assertEqual(fix('w0805','55','324 Painting'),['w0805','55','324 Painting'])
 
+    def test_id_is_found_by_its_digits_and_its_row(self):
+        t=dict(columns=['Case No','Exhibits','Filing Fee','Court'],rows=[['WJ360',40,120,'Family'],['WJ254',12,88,'Appeals'],['KP254',9,31,'Family']])
+        fix=lambda *cells:g.repair(t,('',[list(cells)]))[1][0]
+        for raw in ('W1360','WI360','wI360','W360','1360'):
+            self.assertEqual(fix(raw,'40','120 Family'),['WJ360','40','120 Family'],raw)
+        # A digit that was not read, a changed digit or another row's numbers are left alone.
+        for cells in (('WJ36','40','120 Family'),('W1361','40','120 Family'),('360','40','120 Family'),('W1360','41','120 Family')):
+            self.assertEqual(fix(*cells),list(cells))
+        # Two IDs share these digits, so the letters decide and they were not read.
+        self.assertEqual(fix('W1254','12','88 Appeals'),['W1254','12','88 Appeals'])
+
     def test_filter_icon_is_not_a_heading(self):
         for text in ('.Y','[-T','T','1?','[.1T'):
             self.assertTrue(g.icon(text,4.9),text)

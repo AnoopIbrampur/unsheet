@@ -218,7 +218,7 @@ def _numbered(lines, positions):
 
 def _row(values, tokens):
     cells = [grid_review.compact(v) for v in values if grid_review.compact(v)]
-    if cells and tokens and grid_review.same_id(grid_review.compact(tokens[0]), cells[0]):
+    if cells and tokens and any(same(grid_review.compact(tokens[0]), cells[0]) for same in (grid_review.same_id, grid_review.same_digits)):
         tokens = [cells[0], *tokens[1:]]  # Letters in an ID are read as digits. The rest of the row still has to agree.
     want, got = "".join(cells), grid_review.joined(tokens)
     if want.casefold() == got.casefold():  # OCR confuses the case of some letters. No step changes case.

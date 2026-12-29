@@ -268,6 +268,15 @@ def same_id(raw, value):
     return a==b or (a[:1]==b[:1] and a[1:]==b)
 
 
+def same_digits(raw, value):
+    """An ID whose digits were read in full and whose letters were not. Every other cell of the row has to agree."""
+    m=re.fullmatch(r'([A-Za-z]{1,4}-?)([0-9]{3,})',value)
+    if not m or not raw.endswith(m[2]):
+        return False
+    head=raw[:-len(m[2])]
+    return bool(head) and abs(len(head)-len(m[1]))<=1 and ('-' in head)==('-' in m[1])
+
+
 def icon(text, across):
     """A filter icon at the right edge of a heading can be read as a few stray glyphs."""
     return across%1>.78 and len(text)<=4 and (sum(c.isalpha() for c in text)<2
@@ -324,9 +333,10 @@ def _supported_text(source, domains, tokens):
         if len(options)==1:
             fresh[0]=options.pop()
     elif first not in domains[0] and any(c.isdigit() for c in first):
-        # An ID can lose one letter. Every other cell of the row must agree, and only one row may fit.
+        # An ID can lose one letter or have its letters misread. Every other cell of the row must agree, and only one row may fit.
         rest=joined(tokens[1:])
-        found=[compact(row[0]) for row in source if _lost_letter(first,compact(row[0]))
+        alike={v for v in domains[0] if same_digits(first,v)}
+        found=[compact(row[0]) for row in source if (_lost_letter(first,compact(row[0])) or alike=={compact(row[0])})
                and compact(row[1]) and compact(tokens[1])==compact(row[1])
                and sum(v is not None for v in row[1:])>=2 and rest.startswith(joined(row[1:]))]
         if len(found)==1:
