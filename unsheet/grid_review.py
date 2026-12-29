@@ -262,12 +262,16 @@ _LOOKALIKE = str.maketrans({'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8','Z':
 
 def _letter_variant(raw, value):
     """Allow case drift, doubled leading glyphs and lost strokes in text."""
-    if len(value)<4 or len(raw)<2 or not value.isascii() or not raw.isascii():
+    if len(raw)<2 or not value.isascii() or not raw.isascii():
         return False
     a,b=raw.casefold(),value.casefold()
     if not any(c.isalpha() for c in b):
         return False
-    if a==b or (a[0]==b[0] and a[1:]==b and b[0].isalpha()):
+    if a==b:
+        return True  # No step changes the case of a cell.
+    if len(value)<4:
+        return False
+    if (a[0]==b[0] and a[1:]==b and b[0].isalpha()):
         return True
     if not a.isalpha() or not b.isalpha():
         return False
@@ -275,7 +279,7 @@ def _letter_variant(raw, value):
     if b.endswith('lll') and a==b[:-2]:
         return True
     if (len(a)==len(b) and len(b)>=5 and sum(c!=d for c,d in zip(a,b))==1
-            and all(c==d or {c,d} in ({'l','t'},{'m','n'}) for c,d in zip(a,b))):
+            and all(c==d or {c,d} in ({'l','t'},{'m','n'},{'n','r'}) for c,d in zip(a,b))):
         return True
     # Three vertical strokes can be compressed into a pair of glyphs.
     if len(a)>=3 and a[-2:] in ('rl','rt') and b.endswith('lll') and a[:-2]==b[:-3]:

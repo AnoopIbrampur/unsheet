@@ -177,6 +177,20 @@ class GridReview(unittest.TestCase):
         parsed=('',[['ElIm6','4'],['ElIm6','9']])
         self.assertEqual(g.repair(t,parsed)[1],[['Elm6','4'],['ElIm6','9']])
 
+    def test_misread_letter_in_a_category(self):
+        t=dict(columns=['ID','Minutes','Replies','Level'],rows=[['TK1',41,8,'Low'],['TK2',30,5,'History'],['TK3',7,2,'Urgent']])
+        fix=lambda *cells:g.repair(t,('',[list(cells)]))[1][0]
+        self.assertEqual(fix('TK1','41','8LoW'),['TK1','41','8Low'])
+        self.assertEqual(fix('TK1','41','8','LoW'),['TK1','41','8','Low'])
+        self.assertEqual(fix('TK2','30','5Histony'),['TK2','30','5History'])
+        # Another number in the row, or a different word, is not repaired.
+        self.assertEqual(fix('TK1','41','9LoW'),['TK1','41','9LoW'])
+        self.assertEqual(fix('TK1','40','8LoW'),['TK1','40','8LoW'])
+        self.assertEqual(fix('TK1','41','8Lot'),['TK1','41','8Lot'])
+        # Both spellings exist in the sheet, so the one that was read stands.
+        t['rows'].append(['TK4',9,1,'LoW'])
+        self.assertEqual(fix('TK1','41','8LoW'),['TK1','41','8LoW'])
+
     def test_case_repair_needs_unique_key_and_support(self):
         t=dict(columns=['ID','Units','Location'], rows=[['AB132',4,'Ridge'],['YZ333',8,'Plain']])
         def repaired(*tokens):
