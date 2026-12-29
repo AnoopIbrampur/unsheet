@@ -85,7 +85,17 @@ The unsupported cases are left out of this table. Counting them, each reader ret
 
 ### What still fails
 
-The new reader declined 13 supported recordings and asked for a choice between rules on 10. The planned rule was among the choices all 10 times. Of the 7 short declines, 5 had one misread letter in a category, such as Low read as LoW. Correcting only that letter in a copy produced a verified rule for all 5, one of them after a choice. The other 2 appear to have a small number missing from the frames that had to match, although other frames showed it. That comes from tracing the readings and was not tested the same way. The cause of the 6 long-sheet declines is not established.
+The new reader declined 13 supported recordings and asked for a choice between rules on 10. The planned rule was among the choices all 10 times. Of the 7 short declines, 5 had one misread letter in a category, such as Low read as LoW. Correcting only that letter in a copy produced a verified rule for all 5, one of them after a choice. The other 2 appear to have a small number missing from the frames that had to match, although other frames showed it. That comes from tracing the readings and was not tested the same way. The 6 long-sheet declines were traced afterwards, as described below.
+
+### Fixes made after this study
+
+These results come from recordings used to make the fixes, so they are not unseen scores.
+
+- The reader now finds Excel's filter buttons by shape and rejects a rule that filters a different column. On the final frames of both studies it identified the filtered column in 84 of 94 recordings with a filter. It named no wrong column and raised no false alarm on the other 182. When it cannot see one button per column it makes no claim, and the coincidence in case 079 remains possible.
+- All 6 long-sheet declines were traced. In 5 the arrow that expands the formula bar was read as part of the formula. In 1 the filter was only visible before the window scrolled.
+- Toolbar letters are no longer mistaken for the row of column letters.
+
+Read again with the fixes, this study's recordings gave 48/50, 51/60 and 22/24 correct tables. All four unsupported cases were declined. Across 426 earlier recordings no result got worse and no table was wrong. One recording needed a second run because the test could not press the Run button. A new sealed set is needed to measure the effect.
 
 ### Conduct of the study
 
