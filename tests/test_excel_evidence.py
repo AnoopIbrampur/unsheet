@@ -55,6 +55,25 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ProviderError):
             self.scan(images[1:2], 1, prior)
 
+    def test_filter_arrows_beside_the_headers(self):
+        names = SOURCE + ["Total"]
+        def arrows(image, *spots, text="4"):
+            return image + [box(text, .05+i*.1+.055, .2, w=.01) for i in spots]
+        plain = excel_evidence.extract(formula(names, "=B2*C2"), names)
+        self.assertEqual(plain["heading"], "Calculated column")
+        for spots in ((0,), (1, 3), (0, 1, 2, 3, 4)):
+            # The column may be new or already recorded.
+            for columns in (SOURCE, names):
+                self.assertEqual(excel_evidence.extract(arrows(formula(names, "=B2*C2"), *spots), columns), plain)
+        # An arrow read as a digit is not the title of a new column.
+        untitled = arrows(formula(SOURCE, "=B2*C2"), 3)
+        untitled[0] = box("E2", .01, .11)
+        self.assertNotIn("New column: 4\n", excel_evidence.extract(untitled, SOURCE)["controls"])
+        # One-letter titles still count, and a wrong order is still refused.
+        self.assertIn("New column: X\n", excel_evidence.extract(formula(SOURCE + ["X"], "=B2*C2"), SOURCE)["controls"])
+        swapped = arrows(formula(["Units", "Region", "Price", "Status", "Total"], "=B2*C2"), 0)
+        self.assertEqual(excel_evidence.extract(swapped, SOURCE)["heading"], "Check formula bar")
+
     def test_uncertain_bars(self):
         names = SOURCE + ["Total"]
         for image in [formula(names, "=B3*C3"), formula(names, "=B2*З"),

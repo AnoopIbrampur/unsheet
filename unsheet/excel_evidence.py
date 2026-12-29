@@ -79,6 +79,12 @@ def _formula(lines, columns):
             if _slug(header["text"]) != _slug(columns[0]):
                 continue
             row = [r for r in _row(lines, header) if r["x"] >= header["x"]]
+            # Filter arrows are read as single stray characters between titles.
+            # Keep them only when a title is missing without them.
+            known = {_slug(c) for c in columns}
+            titles = [r for r in row if len(r["text"]) > 1 or _slug(r["text"]) in known]
+            if len(titles) > position and len(titles) >= len(columns):
+                row = titles
             if len(row) <= position or len(row) < len(columns):
                 continue
             if any(_slug(cell["text"]) != _slug(name) for cell,name in zip(row,columns)):
@@ -100,6 +106,8 @@ def _formula(lines, columns):
             name = target["text"]
             if target["confidence"] < .6 or not re.match(r"^[\w][\w .()%-]{0,79}$", name):
                 continue
+            if position == len(columns) and re.fullmatch(r"\d", name):
+                continue  # A filter arrow beside an untitled column.
             if position < len(columns):
                 name = columns[position]
             outside = re.sub(r'"[^"]*"|\[[^\]]*\]', '', expr)
