@@ -7,7 +7,7 @@ The benchmark used 100 scripted recordings of Microsoft Excel on one Mac. Each t
 | [Frozen before capture](https://github.com/AnoopIbrampur/unsheet-demo/commit/29b4286) | 49/100 | 49/100 | 51 | 0 |
 | [Revised using those recordings](https://github.com/AnoopIbrampur/unsheet-demo/commit/4dcf3b1) | 96/100 | 96/100 | 4 | 0 |
 
-Only the first run used unfamiliar recordings. The revised reader recovered 47 cases and retained all 49 previous successes. Three later studies on unseen recordings are reported below. Zero wrong tables on these runs gives no guarantee about future files.
+Only the first run used unfamiliar recordings. The revised reader recovered 47 cases and retained all 49 previous successes. Four later studies on unseen recordings are reported below. Zero wrong tables on these runs gives no guarantee about future files.
 
 ## Unseen recordings, 28 December 2026
 
@@ -130,6 +130,43 @@ The new reader declined 19 supported recordings and asked for a choice between r
 ### Conduct of the study
 
 The limits of the first study apply here too. All 154 recordings were captured in one session. Two reads needed a second start. Each reader was graded once, and these recordings are now development data. [Download the per-case results](unseen-results-3.csv)
+
+## Fourth unseen study, 29 December 2026
+
+This study used another 154 new cases and ten new subjects. Each recording in the natural and long groups had two random letters in its IDs. The live reader is a11349b, the new reader of the third study. The new reader here is a578095. It adds a repair for the letters O and I read as digits in an ID, for a stroke read twice in a word and for a filter icon read as part of a heading. Everything was fixed before recording.
+
+| Recordings | Live reader a11349b | New reader a578095 |
+| --- | ---: | ---: |
+| Same kinds of task and tables as the 96/100 benchmark | 46/50 (92%, 95% CI 81-97%) | 47/50 (94%, 95% CI 84-98%) |
+| More natural tasks and new subjects | 47/60 (78%, 95% CI 66-87%) | 47/60 (78%, 95% CI 66-87%) |
+| Worksheets of 60 to 800 rows | 17/24 (71%, 95% CI 51-85%) | 17/24 (71%, 95% CI 51-85%) |
+| Rules the reader does not support, random data | 10/10 declined | 10/10 declined |
+| Rules the reader does not support, look-alike data | 10/10 declined | 10/10 declined |
+
+The repairs showed no gain, although they had raised the third study's natural tasks from 48 to 54 of 60 when those recordings were read again. In the 9 recordings with an O or I in the ID, a split planned in advance, both readers got 5. This time the letter J was often read as a 1 or an I, which the repair did not cover. These scores cannot be compared with the third study, because the ID letters were chosen differently.
+
+The live reader has now been measured on two unseen sets. The filter button check declined all 40 unsupported filters in them.
+
+### Wrong tables
+
+One recording gave a wrong table with both readers, the first in the four studies. The title of a new column, Initial, was read as Initiat. The values were right. Its three replacement sheets carried the same wrong title.
+
+Five other replacement sheets were wrong, from cases 008 and 055. As in case 077 of the third study, a sort after removing duplicates had no visible effect and was left out of the rule. The reader showed a general warning about this during review and none when the rule ran on a new file.
+
+### Replacement spreadsheets, supported rules
+
+The new reader got 277 of 330 sheets right, 41 of them after a cutoff answer. Another 45 gave no result and 8 were wrong.
+
+### Fixes made after this study
+
+These have not been measured on unseen recordings.
+
+- An ID is now matched by its digits when they were read in full, whichever letters were misread. Every other cell of the row has to agree and only one ID may fit.
+- The warning about a sort that could not be seen now names the columns that were already in order. It is repeated each time the rule runs on a new file.
+
+### Conduct of the study
+
+The limits of the first study apply here too. All 154 recordings were captured in one session. One read needed a second start. Each reader was graded once, and these recordings are now development data. [Download the per-case results](unseen-results-4.csv)
 
 ## What changed
 
